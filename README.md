@@ -173,3 +173,9 @@ repository.
 If the card fails, write the Alpine image to another one, then run
 `./install /media/$USER/PIBOOT ~/mydns-backup.tgz`. The DNS server comes back exactly as it was,
 alerts and keys included.
+
+## License
+
+© 2026 N4TH4NOT, under the [GPL v3 license](LICENSE). Anyone may use, modify and share this project.
+Whoever shares a version of it, modified or not, must supply its source code under the same
+license. It comes without any warranty.

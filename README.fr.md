@@ -171,3 +171,9 @@ jamais dans ce dépôt.
 Si la carte tombe en panne, écrire l'image d'Alpine sur une autre, puis lancer
 `./install /media/$USER/PIBOOT ~/mydns-backup.tgz`. Le DNS revient à l'identique, alertes et
 clés comprises.
+
+## Licence
+
+© 2026 N4TH4NOT, sous [licence GPL v3](LICENSE). Chacun peut utiliser, modifier et partager ce
+projet. Qui en partage une version, modifiée ou non, doit en fournir le code sous la même licence.
+Il est fourni sans aucune garantie.
