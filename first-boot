@@ -1,7 +1,8 @@
 #!/bin/sh
-# Premier démarrage d'une carte préparée par install : télécharge ce qui manque, puis
-# s'efface. Si le courant est coupé avant la fin, tout recommence au démarrage suivant.
-# Pour suivre : grep first-boot /var/log/messages
+# Premier démarrage d'une carte préparée par install : télécharge ce qui manque, vérifie que
+# tout marche, puis s'efface. Si le courant est coupé avant la fin, tout recommence au
+# démarrage suivant. Pour suivre : grep first-boot /var/log/messages
+PATH=$PATH:/usr/local/bin
 KEY=/etc/unbound/dot.key
 
 finish() {
@@ -27,9 +28,12 @@ finish() {
 
 	# Au démarrage, le service télécharge aussi la liste de menaces
 	rc-service mydns restart
+	until check-system 300; do :; done
 
 	rm /etc/local.d/first-boot.start /etc/runlevels/default/local
-	lbu commit && echo "installation terminée"
+	lbu commit || return
+	echo "installation terminée"
+	update-system                                   # correctifs parus depuis cette image d'Alpine
 }
 
 echo "installation en cours" | logger -t first-boot

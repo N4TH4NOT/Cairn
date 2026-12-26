@@ -1,0 +1,38 @@
+#!/bin/sh
+# Vérifie que le DNS, le filtrage, SSH et l'heure fonctionnent, en laissant aux
+# services le temps de démarrer. S'il reste un problème, affiche son code et son
+# explication (voir message), et échoue.
+#   check-system [attente en secondes, 60 par défaut]
+LIST=/var/lib/unbound/threats.conf
+
+seconds() { cut -d. -f1 /proc/uptime; }
+lookup() { nslookup -type=a "$1" 127.0.0.1 2>&1 | tail -n +3; }
+
+# Internet donne-t-il une adresse à $1 ? Le nom est d'abord retiré du cache, car Unbound répond de
+# mémoire même quand il n'a plus accès à Internet.
+search() { unbound-control -q flush "$1"; lookup "$1" | grep -q '^Address: '; }
+
+# Affiche le code du premier problème trouvé, ou rien si tout va bien
+problem() {
+	lookup localhost | grep -q '^Address: ' ||
+		{ echo E11; return; }
+	blocked=$(sed -n '1s/^local-zone: "\(.*\)\." .*/\1/p' $LIST)
+	[ -n "$blocked" ] && [ -z "$(lookup "$blocked")" ] ||
+		{ echo E12; return; }
+	search alpinelinux.org || search wikipedia.org || search nlnetlabs.nl ||
+		{ echo E13; return; }
+	timeout 5 openssl s_client -connect 127.0.0.1:853 < /dev/null 2>/dev/null | grep -q 'BEGIN CERTIFICATE' ||
+		{ echo E14; return; }
+	nc -w 2 127.0.0.1 22 < /dev/null 2>/dev/null | grep -q '^SSH-2' ||
+		{ echo E15; return; }
+	[ -d "/lib/modules/$(uname -r)" ] ||
+		{ echo E16; return; }
+	chronyc waitsync 1 > /dev/null 2>&1 || echo E17
+}
+
+limit=$(($(seconds) + ${1:-60}))
+while code=$(problem); [ -n "$code" ]; do
+	[ "$(seconds)" -lt $limit ] || { echo "$code $(message $code)"; exit 1; }
+	sleep 3
+done
+[ ! -t 1 ] || echo "tout fonctionne"

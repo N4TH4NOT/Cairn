@@ -1,0 +1,115 @@
+#!/bin/sh
+# Mises à jour de sécurité d'Alpine, lancées par cron un jour sur deux.
+#
+# Les nouveaux paquets sont installés et essayés en mémoire ; la carte SD n'est
+# modifiée qu'à la fin. En cas de problème, redémarrer suffit donc à retrouver la
+# version précédente. Les soucis sont signalés (voir alert).
+. /etc/lbu/lbu.conf
+CARD=/media/$LBU_MEDIA
+CACHE=$CARD/cache
+TMP=/run/update-system
+LOG=$TMP/log
+FAILED=/run/update-system.failed
+
+say() { logger -s -t update-system "$1"; }
+
+# apk avec un cache en mémoire
+apk_ram() { apk --cache-dir $TMP/cache "$@" > $LOG 2>&1; }
+
+# Affiche les paquets à mettre à jour
+pending() {
+	apk_ram upgrade --simulate
+	sed -n 's/^([0-9]*\/[0-9]*) Upgrading \([^ ]*\) .*/\1/p' $LOG | tr '\n' ' ' | sed 's/ $//'
+}
+
+packages() { apk "$@" list -I 2>/dev/null | cut -d' ' -f1 | sort; }
+
+# Le code du problème éventuel est dans $code. Le verrou (9) ne doit pas survivre dans ses commandes.
+healthy() { code=$(check-system 9>&-) || { code=${code%% *}; return 1; }; }
+
+rollback() {
+	say "mise à jour annulée, paquets : $updated"
+	alert update-undone code=$1
+	reboot
+	exit 1
+}
+
+# Relance les services dont le programme ou une bibliothèque a été remplacé
+restart_changed() {
+	for s in syslogd:syslog crond:crond chronyd:chronyd sshd:sshd unbound:mydns; do
+		for p in $(pidof ${s%:*}); do
+			grep -q '(deleted)' /proc/$p/maps || continue
+			rc-service -q ${s#*:} restart 9>&-
+			break
+		done
+	done
+}
+
+# Répète en mémoire l'installation faite à chaque démarrage, sans réseau, avec les
+# paquets du dossier $1. Réussit si elle redonne exactement le système actuel.
+boots_same() {
+	rm -rf "${TMP:?}/boot-test"; mkdir -p $TMP/boot-test/etc/apk
+	cp -a /etc/apk/keys /etc/apk/arch $TMP/boot-test/etc/apk/
+	apk add --root $TMP/boot-test --initdb --initramfs-diskless-boot --no-network --no-scripts \
+		--cache-dir $1 --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories \
+		$(cat /etc/apk/world) > /dev/null 2>&1
+	[ "$(packages --root $TMP/boot-test)" = "$(packages)" ]
+}
+
+# Écrit sur la carte un nouveau dossier complet, vérifie qu'il permet de démarrer,
+# puis l'échange avec l'ancien. Remplacer les paquets un par un serait plus court,
+# mais une coupure de courant au mauvais moment empêcherait le Pi de démarrer.
+save_to_card() {
+	rm -rf "${CARD:?}/cache.new" "${CARD:?}/cache.old"
+	# drop_caches oblige à relire la carte plutôt que la mémoire
+	if cp -r $TMP/cache $CARD/cache.new && sync && echo 3 > /proc/sys/vm/drop_caches &&
+		boots_same $CARD/cache.new && mv $CACHE $CARD/cache.old; then
+		mv $CARD/cache.new $CACHE && sync && rm -rf "${CARD:?}/cache.old" && return
+		mv $CARD/cache.old $CACHE
+	fi
+	rm -rf "${CARD:?}/cache.new"
+	return 1
+}
+
+exec 9> /run/update-system.lock
+flock -n 9 || { say "mise à jour déjà en cours"; exit 1; }
+trap 'rm -rf "${TMP:?}"' EXIT
+rm -rf "${TMP:?}"; mkdir $TMP; cp -r $CACHE $TMP/cache
+
+# 1. Télécharge. Un échec isolé (box ou serveur en maintenance) n'est pas un souci.
+boots_same $TMP/cache && outdated=no || outdated=yes
+n=1
+until apk_ram update && apk_ram cache download --upgrade && apk_ram upgrade --simulate; do
+	if [ $n -lt 5 ]; then n=$((n + 1)); sleep 60; continue; fi
+	error=$(grep -m 1 -E '^(ERROR|WARNING)' $LOG || tail -n 1 $LOG); say "téléchargement impossible : $error"
+	[ ! -e $FAILED ] || alert update-late code=E22 count=2
+	: > $FAILED
+	exit 1
+done
+rm -f $FAILED
+updated=$(pending)
+
+# 2. Installe, relance ce qui a changé et vérifie que tout marche encore
+healthy || { alert update-blocked code=$code; exit 1; }
+if [ -n "$updated" ]; then
+	# Hors ligne, apk ne signale pas un paquet absent du cache : on vérifie qu'il n'en reste aucun
+	apk_ram --no-network upgrade && [ -z "$(pending)" ] || rollback E51
+	restart_changed
+	healthy || rollback $code
+	say "mis à jour : $updated"
+	outdated=yes
+fi
+
+# 3. Met la carte à jour, si elle ne redonne pas déjà ce système au démarrage
+[ $outdated = yes ] || { say "tout est à jour"; exit 0; }
+apk_ram --no-network cache clean
+if boots_same $TMP/cache; then
+	mount -o remount,rw $CARD && save_to_card && saved=yes || saved=no
+	sync; mount -o remount,ro $CARD
+	[ $saved = no ] || { say "carte à jour"; exit 0; }
+	code=E41
+else
+	code=E52
+fi
+alert update-unsaved code=$code
+exit 1

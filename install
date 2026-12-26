@@ -46,7 +46,7 @@ cp "$HERE/first-boot" "$T/etc/local.d/first-boot.start"
 ln -sf /etc/init.d/local "$T/etc/runlevels/default/local"
 echo "$keys" >> "$T/root/.ssh/authorized_keys"
 sort -u -o "$T/root/.ssh/authorized_keys" "$T/root/.ssh/authorized_keys"
-chmod -R go= "$T/root"
+chmod -R go= "$T/root" "$T/etc/crontabs/root"
 
 tar -C "$T" --owner=0 --group=0 -czf "$CARD/$(cat "$T/etc/hostname").apkovl.tar.gz" $(ls "$T") && sync ||
 	stop "La carte est pleine ou protégée en écriture."

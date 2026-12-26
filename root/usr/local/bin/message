@@ -12,6 +12,10 @@ if [ $# = 0 ]; then
 	done <<-'FIN'
 		test
 		threats-late code=E21
+		update-late code=E22 count=2
+		update-blocked code=E11
+		update-undone code=E15
+		update-unsaved code=E41
 		late
 	FIN
 	exit

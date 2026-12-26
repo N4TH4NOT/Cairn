@@ -102,6 +102,17 @@ soit par une autre entrée du fichier. `message` montre le résultat sans rien e
 
 | Codes | Origine | À faire |
 |---|---|---|
-| E21 | téléchargement impossible | rien, sauf si l'alerte revient : vérifier l'accès à Internet |
+| E11 à E17 | un service ne fonctionne plus | lancer `check-system` ; si le problème reste, redémarrer |
+| E21, E22 | téléchargement impossible | rien, sauf si l'alerte revient : vérifier l'accès à Internet |
 | E31 à E34 | contenu reçu refusé | rien, la liste en place continue de servir |
-| E42 | carte SD | la remplacer si l'alerte revient |
+| E41, E42 | carte SD | la remplacer si l'alerte revient |
+| E51, E52 | nouvelle version écartée | rien, la précédente est rétablie |
+
+## Mises à jour de sécurité
+
+`update-system` passe un jour sur deux à 3 h UTC, réglable dans `/etc/crontabs/root`. Les
+paquets sont installés et essayés en mémoire, puis écrits sur la carte si `check-system` ne
+trouve aucun problème. Sinon, le Pi redémarre sur la version précédente.
+
+`check-system` contrôle le DNS, le blocage, l'accès à Internet, le DNS chiffré, SSH et
+l'heure, et affiche le premier problème trouvé avec son code.
