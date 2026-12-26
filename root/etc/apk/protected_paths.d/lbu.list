@@ -2,3 +2,5 @@
 +etc/init.d/early-link
 +etc/init.d/mydns
 +etc/init.d/time-sync
++usr/local/bin
++usr/local/lib

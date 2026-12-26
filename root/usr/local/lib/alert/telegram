@@ -1,0 +1,14 @@
+label='Telegram'
+about="message d'un robot"
+
+questions() {
+	echo "Écrire à @BotFather pour créer un robot, puis envoyer un message à ce robot."
+	secret token 'Jeton du robot'
+	field chat 'Numéro de la discussion' "$(fetch "https://api.telegram.org/bot$(setting token)/getUpdates" |
+		sed -n 's/.*"chat":{"id":\(-\{0,1\}[0-9]*\).*/\1/p')" is_filled
+}
+
+send() {
+	post "https://api.telegram.org/bot$(setting token)/sendMessage" \
+		"{\"chat_id\":\"$(json "$(setting chat)")\",\"text\":\"$(json "$text")\"}"
+}

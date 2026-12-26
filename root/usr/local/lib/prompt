@@ -1,0 +1,83 @@
+# Questions posées dans le terminal par « alert --setup »
+
+if [ -t 0 ]; then terminal=$(stty -g); else terminal=; fi
+restore() { [ -z "$terminal" ] || stty "$terminal" 2> /dev/null; }
+
+# Sortie anticipée : rend le terminal dans l'état où il était, puis le script appelant fait
+# son ménage. Les signaux suivants sont ignorés, car l'un d'eux annulerait ce ménage.
+leave() { trap '' INT TERM HUP; restore; echo 2> /dev/null; exit 130; }
+trap leave INT TERM HUP
+
+# Question $1, réponse proposée $2, contrôle $3. La question est reposée tant que le
+# contrôle refuse la réponse, rendue dans $answer.
+ask() {
+	while :; do
+		printf '%s%s : ' "$1" "${2:+ [$2]}"
+		read -r answer || leave
+		answer=${answer:-$2}
+		${3:-true} "$answer" && return
+	done
+}
+
+# Contrôles à donner à ask : ils disent pourquoi une réponse ne convient pas
+explain() { printf '%s\n' "$1" | fold -s -w 76 | sed 's/^/   /'; }
+refuse() { explain "$1"; return 1; }
+is_filled() { [ -n "$1" ] || refuse "Il faut une réponse."; }
+is_url() { echo "$1" | grep -qE '^https?://[^ ]+$' || refuse "Il faut une adresse complète, comme https://exemple.org/abc"; }
+is_phone() { echo "$1" | grep -qE '^\+[0-9]{8,15}$' || refuse "Il faut un numéro international sans espace, comme +33639980123"; }
+
+# Demande un mot de passe ou une clé, sans rien afficher
+ask_secret() {
+	printf "%s (rien ne s'affiche) : " "$1"
+	[ -z "$terminal" ] || stty -echo
+	read -r answer || leave
+	restore; echo
+}
+
+# Question $1, à laquelle Entrée seule répond $2 : o ou n. Réussit si la réponse est oui.
+confirm() {
+	[ "$2" = o ] && choices=O/n || choices=o/N
+	printf '%s [%s] ' "$1" $choices
+	read -r choice || leave                         # pas answer : il contient la réponse à confirmer
+	case ${choice:-$2} in [oOyY]*) return 0 ;; esac
+	return 1
+}
+
+# Liste à cocher. $1 a une ligne « nom|x|texte » par choix, x s'il est déjà coché. Les noms
+# cochés sont rendus dans $chosen. Sans terminal, lit une ligne de numéros à inverser.
+checklist() {
+	items=$1; last=$(echo "$items" | wc -l); at=1
+	if [ -n "$terminal" ]; then
+		stty -icanon -echo
+		while draw_list; do
+			key=$(read_key)
+			case $key in
+			1b5b41 | 1b4f41) at=$((at > 1 ? at - 1 : last)) ;;      # flèche vers le haut
+			1b5b42 | 1b4f42) at=$((at < last ? at + 1 : 1)) ;;      # flèche vers le bas
+			20) toggle $at ;;
+			3[1-9]) toggle ${key#3} ;;
+			0a | 0d) break ;;
+			esac
+			printf '\033[%sA' "$last"                       # revient en haut de la liste
+		done
+		restore
+	else
+		read -r answer
+		for n in $answer; do toggle "$n"; done
+		draw_list
+	fi
+	chosen=$(echo "$items" | sed -n 's/^\([^|]*\)|x|.*/\1/p')
+}
+toggle() { items=$(echo "$items" | awk -F'|' -v OFS='|' -v n="$1" 'NR == n { $2 = $2 == "x" ? "" : "x" } 1'); }
+draw_list() {
+	echo "$items" | awk -F'|' -v at=$at '{
+		printf " %s %2d [%s] %s\033[K\n", NR == at ? ">" : " ", NR, $2 == "x" ? "x" : " ", $3 }'
+}
+
+# Affiche le code de la touche frappée ; une flèche en envoie trois à la suite
+read_key() {
+	key=$(read_byte)
+	[ "$key" != 1b ] || { stty min 0 time 1; key=$key$(read_byte)$(read_byte); stty min 1 time 0; }
+	echo "$key"
+}
+read_byte() { dd bs=1 count=1 2>/dev/null | od -An -v -tx1 | tr -d ' \n'; }

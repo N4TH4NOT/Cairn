@@ -1,0 +1,27 @@
+label='OVHcloud'
+about="SMS, vers tous les opérateurs"
+
+questions() {
+	echo 'Espace client : il faut un utilisateur SMS, un expéditeur et des crédits.'
+	field account 'Compte SMS, comme sms-ab1234-1' '' is_filled
+	field login 'Utilisateur SMS' '' is_filled
+	secret password 'Mot de passe de cet utilisateur'
+	field from 'Expéditeur déclaré dans le compte' '' is_filled
+	field phone 'Numéro à prévenir, comme +33639980123' '' is_phone
+}
+
+encode() { printf %s "$1" | od -An -v -tx1 | tr -d ' \n' | sed 's/../%&/g'; }
+
+# L'encodage 2 garde les emojis, et une fin de ligne s'écrit %0d. Le service répond toujours HTTP
+# 200, et son propre code est dans status : de 100 à 199 si le message est accepté.
+send() {
+	body="to=00$(setting phone | tr -d +)&message=$(encode "$(printf %s "$text" | tr '\n' '\r')")"
+	for key in account login password from; do body="$body&$key=$(encode "$(setting $key)")"; done
+	post https://www.ovh.com/cgi-bin/sms/http2sms.cgi "$body&contentType=text/json&smsCoding=2&noStop=1" || return
+	code=$(sed -n 's/.*"status" *: *\([0-9]*\).*/\1/p' "$TMP/answer")
+	case $code in
+	1??) return 0 ;;
+	'') return 1 ;;
+	esac
+	return 2
+}

@@ -1,0 +1,18 @@
+label='ntfy'
+about="application Android et iPhone, sans compte"
+
+questions() {
+	echo "Dans l'application ntfy, s'abonner au même sujet. Son nom sert de mot de passe."
+	field server 'Serveur' https://ntfy.sh is_url
+	field topic 'Sujet' "mydns-$(od -An -v -tx1 -N6 /dev/urandom | tr -d ' \n')" is_filled
+	secret token "Jeton d'accès, si le serveur en exige un"
+}
+
+# La première ligne devient le titre de la notification
+send() {
+	body=$(printf '%s\n' "$text" | sed 1d)
+	token=$(setting token)
+	post "$(setting server)" "{\"topic\":\"$(json "$(setting topic)")\",$(
+		[ -z "$body" ] || printf '"title":"%s",' "$(json "$(printf '%s\n' "$text" | head -n 1)")"
+	)\"message\":\"$(json "${body:-$text}")\"}" ${token:+"Authorization: Bearer $token"}
+}

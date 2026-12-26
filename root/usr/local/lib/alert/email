@@ -1,0 +1,48 @@
+label='E-mail'
+about="par le serveur d'envoi de ta messagerie"
+
+questions() {
+	field server "Serveur d'envoi et port, comme smtp.exemple.org:465" '' is_server
+	field user 'Identifiant' '' is_filled
+	secret pass 'Mot de passe'
+	field from "Adresse de l'expéditeur" "$(setting user)" is_email
+	field to 'Adresse du destinataire' "$(setting from)" is_email
+}
+is_server() { echo "$1" | grep -qE '^[A-Za-z0-9.-]+:[0-9]+$' || refuse "Il faut un nom et un port, comme smtp.exemple.org:465"; }
+is_email() { echo "$1" | grep -qE '^[^ <>@]+@[^ <>@]+$' || refuse "Il faut une adresse e-mail."; }
+
+# Le port 465 est chiffré dès la connexion, les autres après la commande STARTTLS. Le
+# certificat est vérifié avant d'envoyer le mot de passe.
+send() {
+	server=$(setting server); host=${server%:*}; port=${server##*:}
+	url=smtp://$host
+	{
+		printf 'From: %s\nTo: %s\nDate: %s\nSubject:' "$(setting from)" "$(setting to)" "$(date -R)"
+		# La première ligne sert d'objet, codée mot par mot pour garder les accents
+		printf '%s\n' "$text" | head -n 1 | tr ' ' '\n' | while read -r word; do
+			printf ' =?UTF-8?B?%s?=\n' "$(printf '%s ' "$word" | base64)"
+		done
+		printf 'MIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: base64\n\n'
+		printf '%s\n' "$text" | base64
+	} > "$TMP/mail"
+	if command -v curl > /dev/null; then
+		[ "$port" = 465 ] && scheme=smtps || scheme=smtp
+		printf 'user = "%s:%s"\n' "$(quote user)" "$(quote pass)" |
+			curl -s -m 30 --ssl-reqd -K - --mail-from "$(setting from)" --mail-rcpt "$(setting to)" \
+				--crlf -T "$TMP/mail" -o /dev/null -w '%{response_code}' "$scheme://$server" > "$TMP/log"
+	else
+		[ "$port" = 465 ] && starttls= || starttls='-starttls smtp'
+		printf '%s\n%s\n' "$(setting user)" "$(setting pass)" > "$TMP/login"
+		# -v affiche les réponses du serveur, dont le code d'erreur. Un destinataire refusé
+		# n'est qu'un avertissement pour sendmail.
+		SMTP_ANTISPAM_DELAY=1 sendmail -v -w 15 -f "$(setting from)" -amLOGIN \
+			-H "openssl s_client -quiet -verify_quiet -verify_return_error -verify_hostname $host $starttls -connect $server" \
+			"$(setting to)" 4< "$TMP/login" < "$TMP/mail" > "$TMP/log" 2>&1 &&
+			! grep -q 'Bad recipient' "$TMP/log"
+	fi && return
+	code=$(grep -oE "(^|recv:')[45][0-9][0-9]" "$TMP/log" | tail -n 1 | tr -dc 0-9)
+	# En SMTP, un code 5xx est un refus définitif
+	case $code in 5??) return 2 ;; esac
+	return 1
+}
+quote() { setting "$1" | sed 's/[\\"]/\\&/g'; }

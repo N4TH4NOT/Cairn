@@ -1,0 +1,15 @@
+label='sipgate'
+about="SMS, pour les clients (Allemagne)"
+
+questions() {
+	echo "Créer un jeton d'accès personnel avec le droit sessions:sms:write."
+	field user 'Identifiant du jeton' '' is_filled
+	secret pass 'Jeton'
+	field line 'Extension SMS' s0 is_filled
+	field phone 'Numéro à prévenir, comme +33639980123' '' is_phone
+}
+
+send() {
+	post https://api.sipgate.com/v2/sessions/sms "$(printf '{"smsId":"%s","recipient":"%s","message":"%s"}' \
+		"$(json "$(setting line)")" "$(setting phone)" "$(json "$text")")" "$(basic)"
+}

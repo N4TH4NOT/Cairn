@@ -1,0 +1,75 @@
+#!/bin/sh
+# Affiche une alerte telle qu'elle sera envoyée, d'après /etc/alert/messages.conf.
+#   message                     toutes les alertes, avec des valeurs d'exemple
+#   message NOM [mot=valeur…]   une seule
+#   message CODE                l'explication d'une erreur
+# ROOT est le dossier du système à lire, vide pour celui-ci.
+CONF=$ROOT/etc/alert/messages.conf
+
+if [ $# = 0 ]; then
+	while read -r example; do
+		echo "[${example%% *}]"; "$0" $example; echo
+	done <<-'FIN'
+		test
+		threats-late code=E21
+		late
+	FIN
+	exit
+fi
+
+alert=$1; shift
+awk '
+function trim(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
+
+# Remplace les mots entre accolades, et retire les lignes où il en manque un
+function fill(s, depth,    lines, n, i, out, line, rest, at, size, value, empty) {
+	n = split(s, lines, "\n")
+	for (i = 1; i <= n; i++) {
+		rest = lines[i]; line = ""; empty = 0
+		while (match(rest, /[{][A-Za-z0-9_-]+[}]/)) {
+			at = RSTART; size = RLENGTH
+			value = lookup(substr(rest, at + 1, size - 2), depth)
+			if (value == "") empty = 1
+			line = line substr(rest, 1, at - 1) value
+			rest = substr(rest, at + size)
+		}
+		if (!empty) out = out (out == "" ? "" : "\n") line rest
+	}
+	return out
+}
+
+# Cherche un mot : valeur donnée par le système, puis entrée propre à cette alerte, entrée
+# générale ou erreur. Un mot inconnu partout est laissé tel quel, pour que la faute se voie.
+function lookup(word, depth,    places, i) {
+	if (word in given) return given[word]
+	split(alert "||errors", places, "|")
+	for (i = 1; i <= 3 && depth < 9; i++)
+		if ((places[i], word) in text) return fill(text[places[i], word], depth + 1)
+	return word in keys ? "" : "{" word "}"
+}
+
+BEGIN {
+	alert = ARGV[2]
+	split("code error version count host domain date time", known, " ")
+	for (i in known) given[known[i]] = ""
+	for (i = 3; i < ARGC; i++) {
+		at = index(ARGV[i], "=")
+		given[substr(ARGV[i], 1, at - 1)] = substr(ARGV[i], at + 1)
+		ARGV[i] = ""
+	}
+	ARGV[2] = ""
+}
+
+/^[ \t\r]*(#|$)/ { next }
+/^\[/ { section = trim($0); gsub(/[][]/, "", section); next }
+/^[ \t]/ { text[section, key] = text[section, key] (text[section, key] == "" ? "" : "\n") trim($0); next }
+{ at = index($0, "="); key = trim(substr($0, 1, at - 1)); keys[key]; text[section, key] = trim(substr($0, at + 1)) }
+
+END {
+	if (("errors", given["code"]) in text) given["error"] = fill(text["errors", given["code"]], 0)
+	if (("errors", alert) in text) print fill(text["errors", alert], 0)
+	else if (("", alert) in text) print fill(text["", alert], 0)
+	else if ((alert, "title") in text) print lookup("layout", 0)
+	else { print "Alerte inconnue : " alert > "/dev/stderr"; exit 1 }
+}' "$CONF" "$alert" "host=$(cat "$ROOT/etc/hostname")" "domain=$(sed -n 's/^search //p' "$ROOT/etc/resolv.conf")" \
+	"date=$(date +%d/%m)" "time=$(date +%H:%M)" "$@"

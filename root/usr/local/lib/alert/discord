@@ -1,0 +1,9 @@
+label='Discord'
+about="salon d'un serveur"
+
+questions() {
+	echo "Paramètres du salon, Intégrations, Webhooks, Nouveau webhook, Copier l'URL."
+	field url 'URL du webhook' '' is_url
+}
+
+send() { post "$(setting url)" "{\"content\":\"$(json "$text")\"}"; }

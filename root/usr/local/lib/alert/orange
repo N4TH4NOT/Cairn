@@ -1,0 +1,19 @@
+label='Orange'
+about="SMS, pour les clients (Afrique et Moyen-Orient)"
+
+questions() {
+	echo "Sur developer.orange.com, créer une application avec l'API SMS et du crédit."
+	field user 'Client ID' '' is_filled
+	secret pass 'Client secret'
+	field phone 'Numéro à prévenir, comme +33639980123' '' is_phone
+}
+
+# Chaque message demande d'abord un jeton. L'expéditeur est l'indicatif du pays suivi de 0000.
+send() {
+	post https://api.orange.com/oauth/v3/token grant_type=client_credentials "$(basic)" || return
+	token=$(sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p' "$TMP/answer")
+	phone=$(setting phone); sender=$(echo "$phone" | cut -c 1-4)0000
+	post "https://api.orange.com/smsmessaging/v1/outbound/tel%3A%2B${sender#+}/requests" "$(printf \
+		'{"outboundSMSMessageRequest":{"address":"tel:%s","senderAddress":"tel:%s","outboundSMSTextMessage":{"message":"%s"}}}' \
+		"$phone" "$sender" "$(json "$text")")" "Authorization: Bearer $token"
+}

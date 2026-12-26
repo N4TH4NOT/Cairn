@@ -1,0 +1,6 @@
+label='Webhook'
+about="Slack, Mattermost ou compatible"
+
+questions() { field url 'URL du webhook' '' is_url; }
+
+send() { post "$(setting url)" "{\"text\":\"$(json "$text")\"}"; }

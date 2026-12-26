@@ -1,0 +1,17 @@
+label='Free Mobile'
+about="SMS, pour les abonnés (France)"
+
+questions() {
+	echo "Espace Abonné Free Mobile : l'option « Notifications par SMS » donne une clé."
+	field user 'Identifiant, 8 chiffres' '' is_filled
+	secret pass "Clé d'identification"
+}
+
+# Free convertit le texte en Latin-1 puis le relit en UTF-8 : chaque octet est donc envoyé
+# comme un caractère. é, soit c3 a9, devient \u00c3\u00a9.
+bytes() { printf %s "$1" | od -An -v -tx1 | tr -d ' \n' | sed 's/../\\u00&/g'; }
+
+send() {
+	post https://smsapi.free-mobile.fr/sendmsg \
+		"{\"user\":\"$(bytes "$(setting user)")\",\"pass\":\"$(bytes "$(setting pass)")\",\"msg\":\"$(bytes "$text")\"}"
+}

@@ -1,0 +1,178 @@
+#!/bin/sh
+# Prévient par les services choisis : SMS, e-mail, ntfy… Chacun a son programme dans LIB et,
+# s'il est actif, ses réglages dans SERVICES. Ils contiennent des secrets.
+#   alert NOM [mot=valeur…]   envoie une alerte de messages.conf (voir message)
+#   alert                     renvoie ce qui n'est pas parti (cron, tous les quarts d'heure)
+#   alert --setup             choisit les services, puis les essaie
+#   alert --list              affiche les services actifs
+# ROOT est le dossier du système à régler, vide pour celui-ci.
+LIB=$ROOT/usr/local/lib/alert
+SERVICES=$ROOT/etc/alert/services
+
+note() { logger -t alert -p daemon.warn "$1"; }
+message() { "$ROOT/usr/local/bin/message" "$@"; }
+
+# --- Pour les programmes de LIB ----------------------------------------------------------
+# Leur fonction questions demande les réglages, et send envoie $text. Elle réussit s'il est
+# accepté, sinon elle renvoie 1 si un nouvel essai peut servir, 2 si c'est un refus. La
+# réponse du service reste dans $code, vide s'il est injoignable.
+
+setting() { sed -n "s/^$1=//p" "${2:-$SETTINGS}"; }
+
+# Demande le réglage $1 par la question $2, avec la réponse proposée $3 et le contrôle $4.
+# Si le service a déjà été réglé, c'est la réponse d'avant qui est proposée.
+field() {
+	before=$(setting "$1" "$TMP/before")
+	ask "$2" "${before:-$3}" "$4"
+	printf '%s=%s\n' "$1" "$answer" >> "$SETTINGS"
+}
+# De même pour un secret, sans rien afficher
+secret() {
+	before=$(setting "$1" "$TMP/before")
+	ask_secret "$2${before:+, Entrée pour garder l'ancien}"
+	printf '%s=%s\n' "$1" "${answer:-$before}" >> "$SETTINGS"
+}
+
+# Texte à placer entre guillemets dans du JSON
+json() {
+	printf %s "$1" | tr '\t' ' ' | tr -d '\000-\011\013-\037' | sed 's/[\\"]/\\&/g' |
+		awk '{ printf "%s%s", (NR > 1 ? "\\n" : ""), $0 }'
+}
+# En-tête d'identification, tiré des réglages user et pass
+basic() { echo "Authorization: Basic $(printf %s "$(setting user):$(setting pass)" | base64 | tr -d '\n')"; }
+
+# Envoie $2, du JSON ou un formulaire, à l'adresse $1, avec l'en-tête $3 s'il y en a un. La
+# réponse reste dans $TMP/answer.
+post() {
+	url=$1
+	case $2 in "{"*) type=json ;; *) type=x-www-form-urlencoded ;; esac
+	type="Content-Type: application/$type"
+	printf %s "$2" > "$TMP/body"; : > "$TMP/answer"
+	if command -v wget > /dev/null; then
+		wget -t 1 -T 15 -S -O "$TMP/answer" --header "$type" ${3:+--header "$3"} --post-file "$TMP/body" "$1"
+	else
+		curl -s -m 20 -D - -o "$TMP/answer" -H "$type" ${3:+-H "$3"} --data-binary "@$TMP/body" "$1"
+	fi > "$TMP/log" 2>&1
+	code=$(sed -n 's/^ *HTTP\/[^ ]* \([0-9]*\).*/\1/p' "$TMP/log" | head -n 1)
+	case $code in
+	2??) return 0 ;;
+	'' | 402 | 408 | 425 | 429 | 5??) return 1 ;;
+	esac
+	return 2
+}
+fetch() { wget -q -T 15 -O - "$1" 2>/dev/null || curl -s -m 20 "$1"; }
+
+# --- Envoi -------------------------------------------------------------------------------
+
+# Envoie $text par le service $1
+deliver() {
+	SETTINGS=$SERVICES/$1 code=
+	. "$LIB/$1"
+	send; result=$?
+	[ $result = 1 ] && [ -z "$code" ] || return $result
+	# Notre DNS est peut-être en panne : demande l'adresse du service à la box
+	host=$(echo "$url" | sed 's#^[a-z]*://##; s#[/:].*##')
+	router=$(ip route | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)
+	address=$(nslookup -type=a "$host" "$router" 2>/dev/null | sed -n 's/^Address: //p' | head -n 1)
+	[ -n "$address" ] || return 1
+	echo "$address $host" >> /etc/hosts
+	send; result=$?
+	hosts=$(grep -v " $host\$" /etc/hosts); echo "$hosts" > /etc/hosts
+	return $result
+}
+
+# Lance une commande pendant que la carte est accessible en écriture
+with_card() {
+	mount -o remount,rw "$CARD" && "$@"
+	result=$?; sync; mount -o remount,ro "$CARD"; return $result
+}
+keep() { mkdir -p "$QUEUE" && printf '%s\n%s\n' "$text" "$(message late)" >> "$QUEUE/$(date +%s)-$1"; }
+
+send_all() {
+	text=$(message "$@" 2> /dev/null)
+	[ -n "$text" ] || text="$*"                     # messages.conf abîmé : l'alerte part quand même
+	note "$(printf '%s\n' "$text" | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }')"
+	for service in $(ls "$SERVICES" 2>/dev/null); do
+		deliver "$service"; result=$?
+		case $result in
+		1) note "$service : pas encore parti, ${code:-service injoignable}"; with_card keep "$service" ;;
+		2) note "$service : refusé, erreur $code" ;;
+		esac
+	done
+}
+
+send_late() {
+	down=
+	for file in $(ls "$QUEUE" 2>/dev/null); do
+		service=${file#*-}
+		case $down in *"|$service|"*) continue ;; esac
+		text=$(cat "$QUEUE/$file")
+		[ ! -e "$SERVICES/$service" ] || deliver "$service"
+		[ $? = 1 ] && down="$down|$service|" || with_card rm "$QUEUE/$file"
+	done
+}
+
+# --- Choix des services ------------------------------------------------------------------
+
+# Demande les réglages du service $name, jusqu'à ce qu'un message d'essai arrive
+configure() {
+	echo; echo "$label"
+	SETTINGS=$TMP/settings
+	cat "$SERVICES/$name" > "$SETTINGS" 2> /dev/null
+	while :; do
+		code=; mv "$SETTINGS" "$TMP/before"; : > "$SETTINGS"
+		questions
+		text=$(message test); send; result=$?
+		if [ $result = 0 ]; then
+			! confirm "Message d'essai envoyé. Est-il arrivé ?" o || break
+		else
+			case $result$code:$name in
+			2*) echo "Refusé par le service (erreur $code) : une réponse est sans doute incorrecte." ;;
+			1:*) echo "Service injoignable : vérifier son adresse et l'accès à Internet." ;;
+			1429:* | 1402:free-mobile) echo "Trop de messages envoyés en peu de temps : attendre quelques minutes." ;;
+			1402:*) echo "Le crédit du compte est épuisé : le recharger, puis recommencer." ;;
+			*) echo "Le service est en panne (erreur $code)." ;;
+			esac
+		fi
+		confirm "Recommencer ?" o && continue
+		confirm "L'activer quand même ?" n && break || return
+	done
+	mv "$SETTINGS" "$SERVICES/$name"
+}
+
+setup() {
+	. "$ROOT/usr/local/lib/prompt"
+	mkdir -p "$SERVICES" && chmod 700 "$SERVICES"
+	list=$(for file in "$LIB"/*; do
+		name=${file##*/}; . "$file"
+		[ -e "$SERVICES/$name" ] && checked=x || checked=
+		printf '%s|%s|%-13s%s\n' "$name" "$checked" "$label" "$about"
+	done)
+	echo "Services d'alerte : flèches et espace pour cocher, Entrée pour valider"
+	checklist "$list"
+	for file in "$LIB"/*; do
+		name=${file##*/}; . "$file"
+		if ! echo "$chosen" | grep -qx "$name"; then
+			[ ! -e "$SERVICES/$name" ] || ! confirm "$label : effacer ses réglages ?" o || rm "$SERVICES/$name"
+		elif [ ! -e "$SERVICES/$name" ] || ! confirm "$label : garder les réglages actuels ?" o; then
+			configure
+		fi
+	done
+}
+
+TMP=$(mktemp -d) || exit 1
+trap 'rm -rf "$TMP"' EXIT
+umask 077
+if [ -z "$ROOT" ]; then
+	. /etc/lbu/lbu.conf
+	CARD=/media/$LBU_MEDIA
+	QUEUE=$CARD/alert-pending
+fi
+
+case $1 in
+--setup) setup; [ -n "$ROOT" ] || { lbu commit && echo "Réglages enregistrés sur la carte."; } ;;
+--list) for name in $(ls "$SERVICES" 2>/dev/null); do . "$LIB/$name"; echo "$label"; done ;;
+-*) sed -n '4,7s/^# *//p' "$0" ;;
+'') send_late ;;
+*) send_all "$@" ;;
+esac

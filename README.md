@@ -65,3 +65,43 @@ privé : Automatique ». Le certificat, auto-signé, est créé à l'installatio
 Après une coupure de courant, le DNS répond en une vingtaine de secondes : `early-link`
 active la prise réseau avant tout le reste, et Unbound se charge pendant qu'elle négocie.
 `time-sync` prend l'heure de la box, ou à défaut sur Internet, car DNSSEC en a besoin.
+
+## Alertes
+
+Une alerte part quand quelque chose ne va pas, par tous les services cochés :
+
+| Service | Ce qu'il faut |
+|---|---|
+| ntfy | l'application ntfy, sans compte ; un serveur personnel convient aussi |
+| E-mail | un compte chez n'importe quel fournisseur |
+| Telegram | un robot créé avec @BotFather |
+| Discord | le droit de créer un webhook dans un salon |
+| Webhook | une adresse Slack, Mattermost ou compatible |
+| SMS par OVHcloud | un compte SMS avec des crédits ; convient à tous les opérateurs |
+| SMS par un opérateur | être client d'Andrews & Arnold (Royaume-Uni), Free Mobile (France), Orange (Afrique et Moyen-Orient) ou sipgate (Allemagne) |
+
+`alert --setup`, à lancer sur le Pi, ouvre la liste à cocher et envoie un essai. Si un service
+est injoignable, l'alerte attend sur la carte et repart au plus tard un quart d'heure après
+son retour. Sans aucun service, les alertes restent dans `/var/log/messages`. Pour ajouter un
+service, il suffit d'un fichier dans `/usr/local/lib/alert`, sur le modèle des autres.
+
+### Textes
+
+    ⏳ Cairn : liste de menaces pas à jour
+    Cause : la liste n'a pas pu être téléchargée
+    Suite : l'ancienne reste active, nouvel essai demain
+    Code : E21
+
+Tout vient de [`/etc/alert/messages.conf`](root/etc/alert/messages.conf) : la présentation, le
+nom de code, les emojis, les textes de chaque alerte et l'explication de chaque erreur. Un mot
+entre accolades y est remplacé à l'envoi, soit par une valeur comme `{error}` ou `{code}`,
+soit par une autre entrée du fichier. `message` montre le résultat sans rien envoyer, et
+`lbu commit` garde les changements.
+
+### Codes d'erreur
+
+| Codes | Origine | À faire |
+|---|---|---|
+| E21 | téléchargement impossible | rien, sauf si l'alerte revient : vérifier l'accès à Internet |
+| E31 à E34 | contenu reçu refusé | rien, la liste en place continue de servir |
+| E42 | carte SD | la remplacer si l'alerte revient |
