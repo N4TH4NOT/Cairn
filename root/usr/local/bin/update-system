@@ -3,7 +3,8 @@
 #
 # Les nouveaux paquets sont installés et essayés en mémoire ; la carte SD n'est
 # modifiée qu'à la fin. En cas de problème, redémarrer suffit donc à retrouver la
-# version précédente. Les soucis sont signalés (voir alert).
+# version précédente. Les soucis sont signalés (voir alert). Le noyau et les
+# nouvelles versions d'Alpine sont l'affaire de upgrade-system.
 . /etc/lbu/lbu.conf
 CARD=/media/$LBU_MEDIA
 CACHE=$CARD/cache

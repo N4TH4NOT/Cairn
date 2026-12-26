@@ -1,7 +1,7 @@
 #!/bin/sh
 # Premier démarrage d'une carte préparée par install : télécharge ce qui manque, vérifie que
-# tout marche, puis s'efface. Si le courant est coupé avant la fin, tout recommence au
-# démarrage suivant. Pour suivre : grep first-boot /var/log/messages
+# tout marche, puis s'efface et redémarre. Si le courant est coupé avant la fin, tout
+# recommence au démarrage suivant. Pour suivre : grep first-boot /var/log/messages
 PATH=$PATH:/usr/local/bin
 KEY=/etc/unbound/dot.key
 
@@ -30,10 +30,18 @@ finish() {
 	rc-service mydns restart
 	until check-system 300; do :; done
 
+	# Place pour les futures versions d'Alpine (voir upgrade-system)
+	if [ ! -b /dev/mmcblk0p3 ]; then
+		apk add --quiet sfdisk
+		printf ',960M,c\n,960M,c\n' | sfdisk --quiet --append --no-reread /dev/mmcblk0
+		apk del --quiet sfdisk
+	fi
+
 	rm /etc/local.d/first-boot.start /etc/runlevels/default/local
 	lbu commit || return
 	echo "installation terminée"
 	update-system                                   # correctifs parus depuis cette image d'Alpine
+	reboot
 }
 
 echo "installation en cours" | logger -t first-boot

@@ -1,4 +1,5 @@
 +root/.ssh
++etc/init.d/confirm-upgrade
 +etc/init.d/early-link
 +etc/init.d/mydns
 +etc/init.d/time-sync

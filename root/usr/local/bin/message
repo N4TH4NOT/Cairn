@@ -16,6 +16,9 @@ if [ $# = 0 ]; then
 		update-blocked code=E11
 		update-undone code=E15
 		update-unsaved code=E41
+		upgrade-late code=E23 count=3
+		upgrade-refused code=E35 version=3.25.2
+		upgrade-undone code=E14 version=3.25.2
 		late
 	FIN
 	exit

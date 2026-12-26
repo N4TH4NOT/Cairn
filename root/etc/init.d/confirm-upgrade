@@ -1,0 +1,11 @@
+#!/sbin/openrc-run
+description="Après une mise à niveau : garde la nouvelle version si tout fonctionne, sinon revient à l'ancienne"
+
+depend() {
+	after *
+}
+
+start() {
+	PATH=$PATH:/usr/local/bin upgrade-system --confirm < /dev/null > /dev/null 2>&1 &
+	return 0
+}

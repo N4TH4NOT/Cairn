@@ -87,26 +87,27 @@ service, il suffit d'un fichier dans `/usr/local/lib/alert`, sur le modèle des 
 
 ### Textes
 
-    ⏳ Cairn : liste de menaces pas à jour
-    Cause : la liste n'a pas pu être téléchargée
-    Suite : l'ancienne reste active, nouvel essai demain
-    Code : E21
+    ↩️ Cairn : mise à niveau 3.25.2 annulée
+    Cause : le DNS chiffré ne répond pas
+    Suite : version précédente rétablie
+    Code : E14
 
 Tout vient de [`/etc/alert/messages.conf`](root/etc/alert/messages.conf) : la présentation, le
 nom de code, les emojis, les textes de chaque alerte et l'explication de chaque erreur. Un mot
-entre accolades y est remplacé à l'envoi, soit par une valeur comme `{error}` ou `{code}`,
-soit par une autre entrée du fichier. `message` montre le résultat sans rien envoyer, et
-`lbu commit` garde les changements.
+entre accolades y est remplacé à l'envoi, soit par une valeur comme `{error}`, `{code}` ou
+`{version}`, soit par une autre entrée du fichier. `message` montre le résultat sans rien
+envoyer, et `lbu commit` garde les changements.
 
 ### Codes d'erreur
 
 | Codes | Origine | À faire |
 |---|---|---|
 | E11 à E17 | un service ne fonctionne plus | lancer `check-system` ; si le problème reste, redémarrer |
-| E21, E22 | téléchargement impossible | rien, sauf si l'alerte revient : vérifier l'accès à Internet |
-| E31 à E34 | contenu reçu refusé | rien, la liste en place continue de servir |
+| E21 à E24 | téléchargement impossible | rien, sauf si l'alerte revient : vérifier l'accès à Internet |
+| E31 à E37 | contenu reçu refusé | rien, la version en place continue de servir |
 | E41, E42 | carte SD | la remplacer si l'alerte revient |
-| E51, E52 | nouvelle version écartée | rien, la précédente est rétablie |
+| E43 à E45 | mise à niveau impossible | corriger la cause, puis `upgrade-system --force` |
+| E51 à E55 | nouvelle version écartée | rien, la précédente est rétablie |
 
 ## Mises à jour de sécurité
 
@@ -116,3 +117,17 @@ trouve aucun problème. Sinon, le Pi redémarre sur la version précédente.
 
 `check-system` contrôle le DNS, le blocage, l'accès à Internet, le DNS chiffré, SSH et
 l'heure, et affiche le premier problème trouvé avec son code.
+
+## Mises à niveau d'Alpine
+
+`upgrade-system` suit `update-system` et installe les nouvelles versions d'Alpine, noyau
+compris. La carte porte deux systèmes complets, qui servent à tour de rôle. La nouvelle
+version, dont la signature est vérifiée, est écrite sur la partition libre, puis démarrée une
+seule fois, à l'essai. Elle est adoptée si `check-system` ne trouve aucun problème. Si elle
+échoue ou ne démarre pas, le Pi revient tout seul à la précédente.
+
+    upgrade-system           # chercher et installer une nouvelle version maintenant
+    upgrade-system --back    # revenir à la version précédente, avec ses réglages d'alors
+
+Le programme de démarrage du Pi doit dater de décembre 2022 ou plus tard. Raspberry Pi
+Imager sait le mettre à jour.
