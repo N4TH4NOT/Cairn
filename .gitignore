@@ -1,0 +1,3 @@
+# Sauvegardes complètes : elles contiennent des secrets
+*.tgz
+*.tar.gz

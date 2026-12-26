@@ -131,3 +131,16 @@ seule fois, à l'essai. Elle est adoptée si `check-system` ne trouve aucun prob
 
 Le programme de démarrage du Pi doit dater de décembre 2022 ou plus tard. Raspberry Pi
 Imager sait le mettre à jour.
+
+## Sauvegarder et restaurer
+
+Pour copier tous les réglages sur son ordinateur :
+
+    (umask 077; ssh root@ADRESSE lbu package - > ~/mydns-backup.tgz)
+
+Cette archive contient aussi les clés et les mots de passe : elle se garde en lieu sûr,
+jamais dans ce dépôt.
+
+Si la carte tombe en panne, écrire l'image d'Alpine sur une autre, puis lancer
+`./install /media/$USER/PIBOOT ~/mydns-backup.tgz`. Le DNS revient à l'identique, alertes et
+clés comprises.

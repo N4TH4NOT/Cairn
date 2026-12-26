@@ -1,8 +1,10 @@
 #!/bin/sh
 # Prépare une carte SD où l'image d'Alpine pour Raspberry Pi vient d'être écrite. Le Pi
 # termine seul l'installation à son premier démarrage (voir first-boot).
-#   ./install CARTE
+#   ./install CARTE              nouvelle installation : pose deux questions
+#   ./install CARTE SAUVEGARDE   reprend tous les réglages d'une installation existante
 CARD=$1
+BACKUP=$2
 HERE=$(dirname "$0")
 
 stop() { echo "$1" >&2; exit 1; }
@@ -16,26 +18,29 @@ ipv4() {
 }
 
 [ -d "$CARD/apks/aarch64" ] && [ -e "$CARD/config.txt" ] ||
-	stop "Utilisation : ./install CARTE. CARTE est le dossier d'une carte où l'image d'Alpine vient d'être écrite."
+	stop "Utilisation : ./install CARTE [SAUVEGARDE]. CARTE est le dossier d'une carte où l'image d'Alpine vient d'être écrite."
 keys=$(cat ~/.ssh/id_*.pub 2>/dev/null) || stop "Aucune clé SSH sur cet ordinateur. Pour en créer une : ssh-keygen"
 branch=$(sed -n 's/^alpine-rpi-\([0-9]*\.[0-9]*\)\..*/\1/p' "$CARD/.alpine-release")
 [ -n "$branch" ] || stop "Version d'Alpine illisible sur la carte."
 
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
+if [ -n "$BACKUP" ]; then
+	tar -xpzf "$BACKUP" -C "$T" && [ -e "$T/etc/init.d/mydns" ] || stop "Sauvegarde illisible : $BACKUP"
+else
+	router=$(ip route 2>/dev/null | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)
+	router=$(ask "Adresse de la box" "$router")
+	ipv4 "$router"
+	address=$(ask "Adresse fixe du DNS, libre et hors de la plage DHCP de la box" "${router%.*}.53/24")
+	case $address in */*) prefix=${address#*/} ;; *) prefix=24 ;; esac
+	address=${address%/*}
+	ipv4 "$address"
+	[ "$prefix" != 24 ] || [ "${address%.*}" = "${router%.*}" ] || stop "La box et le DNS ne sont pas dans le même réseau."
 
-router=$(ip route 2>/dev/null | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)
-router=$(ask "Adresse de la box" "$router")
-ipv4 "$router"
-address=$(ask "Adresse fixe du DNS, libre et hors de la plage DHCP de la box" "${router%.*}.53/24")
-case $address in */*) prefix=${address#*/} ;; *) prefix=24 ;; esac
-address=${address%/*}
-ipv4 "$address"
-[ "$prefix" != 24 ] || [ "${address%.*}" = "${router%.*}" ] || stop "La box et le DNS ne sont pas dans le même réseau."
-
-# Les mêmes droits que sur le Pi, quels que soient ceux du dépôt
-cp -R "$HERE/root/." "$T" && chmod -R u=rwX,go=rX "$T" || exit 1
-grep -rl '@[A-Z]*@' "$T" | xargs sed -i "s/@ADDRESS@/$address/; s/@PREFIX@/$prefix/; s/@ROUTER@/$router/"
+	# Les mêmes droits que sur le Pi, quels que soient ceux du dépôt
+	cp -R "$HERE/root/." "$T" && chmod -R u=rwX,go=rX "$T" || exit 1
+	grep -rl '@[A-Z]*@' "$T" | xargs sed -i "s/@ADDRESS@/$address/; s/@PREFIX@/$prefix/; s/@ROUTER@/$router/"
+fi
 
 # Ce qui dépend de la carte, de la version d'Alpine et de cet ordinateur
 mkdir -p "$CARD/cache" "$T/etc/lbu" "$T/etc/local.d" "$T/root/.ssh"
