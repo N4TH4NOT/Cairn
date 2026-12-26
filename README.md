@@ -30,6 +30,7 @@ a Linux computer with an SSH key (`ssh-keygen` creates one).
 | machines to name | name given twice, always refused |
 | other networks to serve, a VPN for example | public network, always refused |
 | hour of the updates | |
+| memory of the Pi, then threat lists to tick | list too big, always refused |
 | alert services, in a list to tick | test message refused or not received |
 
 The other answers can be kept despite the conflict. A summary lets you correct everything before
@@ -53,6 +54,7 @@ resolver.
 | File in `/etc/unbound` | Role |
 |---|---|
 | `homelab.conf` | names of the local network, in the chosen domain |
+| `threats.list` | threat lists, ticked or not |
 | `custom.conf` | domains to block or to allow yourself |
 | `access.conf` | networks served; add a VPN or an IPv6 prefix here |
 | `unbound.conf.d/mydns.conf` | cache, speed and security |
@@ -75,10 +77,47 @@ This DNS server is not meant to be open to the whole Internet. Away from home, u
 
 ## Blocking malicious domains
 
-About 270,000 domains, from the *Threat Intelligence Feeds* of
-[HaGeZi](https://github.com/hagezi/dns-blocklists). Ads are not targeted. `update-threats`
-updates the list every day, checks it and loads it without interruption; a copy on the card is
-used at start-up. A domain blocked by mistake can be allowed in `custom.conf`.
+You tick the threat lists during the installation. The one that best suits the memory of the Pi is
+highlighted, and those that are too big for it cannot be ticked. Ads are not targeted.
+
+| List | What it blocks | Domains | File | RAM of the Pi | Terms |
+|---|---|---|---|---|---|
+| [HaGeZi TIF](https://github.com/hagezi/dns-blocklists) | scams, malware, phishing | 868,000 | 15 MB | 2 GB | GPL v3 |
+| HaGeZi TIF medium | the same, but lighter | 261,000 | 5 MB | 1 GB | GPL v3 |
+| [Phishing Army](https://phishing.army) | phishing | 147,000 | 3 MB | 1 GB | free for individuals, to be checked by companies |
+| [CERT Polska](https://cert.pl/en/warning-list/) | phishing, official Polish list | 130,000 | 3 MB | 1 GB | free, even for companies |
+| [Romain Marcoux](https://github.com/romainmarcoux/malicious-domains) | phishing, a quarter in .fr | 131,000 | 3 MB | 1 GB | MIT |
+| [Phishing Filter](https://gitlab.com/malware-filter/phishing-filter) | phishing, small list | 14,500 | 390 KB | 1 GB | CC BY-SA 4.0 |
+| [Red Flag Domains](https://red.flag.domains) | new suspicious French names | 45,000 | 869 KB | 1 GB | CC BY-NC-SA 4.0, no commercial use |
+| [URLhaus](https://gitlab.com/malware-filter/urlhaus-filter) | sites that spread malware | 3,000 | 334 KB | 1 GB | CC0 and MIT |
+| [Infoblox](https://github.com/infobloxopen/threat-intelligence) | major attack campaigns | 24,000 | 1 MB | 1 GB | CC BY 4.0 |
+| [Echap](https://github.com/AssoEchap/stalkerware-indicators) | spyware on phones | 900 | 20 KB | 1 GB | CC BY 4.0 |
+| [NoCoin](https://github.com/hoshsadiq/adblock-nocoin-list) | hidden cryptocurrency mining | 300 | 8 KB | 1 GB | MIT |
+| [HaGeZi DGA 7 days](https://github.com/hagezi/nrd) | recent names made at random | 616,000 | 15 MB | 2 GB | GPL v3 |
+| HaGeZi DGA 30 days | the same, over 30 days | 2,700,000 | 64 MB | 4 GB | GPL v3 |
+| HaGeZi NRD 7 days | any name created in the last 7 days | 3,375,000 | 55 MB | 4 GB | GPL v3 |
+| HaGeZi NRD 14 days | those created 8 to 14 days ago | 4,093,000 | 66 MB | 8 GB | GPL v3 |
+
+HaGeZi TIF is recommended from 2 GB of RAM, and HaGeZi TIF medium, which it contains, for 1 GB.
+Phishing Army contains CERT Polska. The NRD lists block all recent names, which attackers create in
+bulk, so new honest sites as well. The DGA lists only keep those that look random, as some malware
+does.
+
+For all the lists together, a Pi with 1 GB can block 500,000 domains, and one million more for each
+extra GB: 1.5 million with 2 GB, 3.5 million with 4 GB. This is because the old and the new version
+are both in memory during an update. Numbers and sizes date from December 2026.
+
+    update-threats            # update the lists now
+    update-threats --setup    # choose other lists
+
+`update-threats` runs every day, checks the lists and loads them without interruption. If one of
+them is missing or arrives incomplete, its last version stays active. A copy on the card is used at
+start-up, which takes about 7 seconds longer per million domains. A domain blocked by mistake can be
+allowed in `custom.conf`. The names in `homelab.conf` and the servers of the updates and alerts are
+never blocked.
+
+To add a list, write one more line in [`threats.list`](root/etc/unbound/threats.list), then tick it
+with `update-threats --setup`.
 
 ## Encrypted DNS
 

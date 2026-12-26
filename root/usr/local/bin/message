@@ -11,7 +11,7 @@ DIR=$ROOT/etc/messages
 
 if [ $# = 0 ]; then
 	while read -r alert error code; do
-		echo "[$alert]"; "$0" "$alert" error="$error" code="$code" version=3.25.2 count=3; echo
+		echo "[$alert]"; "$0" "$alert" error="$error" code="$code" version=3.25.2 count=3 lists=URLhaus; echo
 	done <<-'FIN'
 		test
 		ready
@@ -112,7 +112,7 @@ function lookup(word, depth) {
 }
 
 BEGIN {
-	split("code error version count detail host domain day month year time", known, " ")
+	split("code error version count lists detail host domain day month year time", known, " ")
 	for (i in known) given[known[i]] = ""
 	name = ARGV[3]; ARGV[3] = ""
 	at = index(name, "."); wanted = at ? substr(name, 1, at - 1) : name

@@ -26,9 +26,10 @@ finish() {
 	fi
 	chown root:unbound $KEY && chmod 640 $KEY
 
-	# Au démarrage, le service télécharge aussi la liste de menaces
+	# Au démarrage, le service télécharge aussi les listes de menaces : les plus longues prennent
+	# plusieurs minutes
 	rc-service mydns restart
-	until issue=$(check-system 300); do
+	until issue=$(check-system 600); do
 		echo "$issue"
 		[ -n "$warned" ] || alert setup-blocked error="$issue"
 		warned=yes

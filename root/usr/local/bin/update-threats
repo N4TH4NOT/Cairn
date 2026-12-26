@@ -1,0 +1,227 @@
+#!/bin/sh
+# Bloque les domaines des listes de menaces choisies dans /etc/unbound/threats.list.
+#   update-threats            met ces listes à jour, sans interrompre le DNS (cron, chaque jour)
+#   update-threats --setup    choisit les listes, puis les télécharge
+#   update-threats --list     affiche les listes choisies
+# ROOT est le dossier du système à régler, vide pour celui-ci (voir install). MEMORY est la mémoire
+# du Pi en Go, mesurée si elle n'est pas donnée.
+CHOICE=$ROOT/etc/unbound/threats.list
+LIST=/var/lib/unbound/threats.conf
+FAILURES=/run/update-threats.failures
+MEMORY=${MEMORY:-$(awk '/^MemTotal/ { print int($2 / 1048576) + 1 }' /proc/meminfo)}
+
+message() { "$ROOT/usr/local/bin/message" "$@"; }
+# Affiche un texte de cette section de /etc/messages. note l'écrit aussi dans le journal.
+say() { message "update-threats.$@"; }
+note() { logger -s -t update-threats "$(say "$@")"; }
+
+# --- Choix des listes ----------------------------------------------------------------------
+
+# Affiche les lignes de CHOICE marquées $1 : nom, nombre de domaines, taille en Ko et adresse
+lists() { sed -n "s/^$1  *//p" "$CHOICE"; }
+label() { text=$(message "$1.label") && echo "$text" || echo "$1"; }
+about() { text=$(message "$1.about") && echo "$text"; }
+
+# Nombre de domaines que peut bloquer un Pi de $1 Go. Unbound prend 380 octets par domaine, 470 de plus
+# pendant qu'il charge une nouvelle version, et les fichiers 100, car ils sont aussi en mémoire. Le
+# reste du système demande au plus 350 Mo, dont 230 pour les réponses qu'Unbound retient.
+room() { echo $(($1 * 1000000 - 500000)); }
+
+# Mémoire, en Go, du plus petit Pi qui peut bloquer $1 domaines
+ram() { for gb in 1 2 3 4 8 16; do [ "$1" -gt "$(room $gb)" ] || break; done; echo $gb; }
+
+# La liste conseillée est la première qui convient à la mémoire du Pi. Sans aucun choix, elle sert.
+advised_list() {
+	lists '[x-]' | while read -r name domains rest; do
+		[ "$domains" -gt "$(room "$MEMORY")" ] || { echo "$name $domains $rest"; break; }
+	done
+}
+chosen_lists() { lists x | grep . || advised_list; }
+
+# Demande quelles listes utiliser. Celles qui sont trop lourdes pour le Pi, seules ou avec les autres, ne
+# peuvent pas être cochées.
+setup() {
+	. "$ROOT/usr/local/lib/prompt"
+	room=$(room "$MEMORY")
+	advised=$(advised_list | cut -d' ' -f1)
+	chosen=$(lists x | while read -r name domains rest; do [ "$domains" -gt $room ] || echo "$name"; done)
+	chosen=${chosen:-$advised}
+	kilo=$(say kilobytes) mega=$(say megabytes) giga=$(say gigabytes)
+	rows=$(lists '[x-]' | while read -r name domains size url; do
+		echo "$chosen" | grep -qxF "$name" && checked=x || checked=
+		[ "$name" = "$advised" ] && star=' ★' || star=
+		[ "$size" -lt 1000 ] && size="$size $kilo" || size="$(((size + 500) / 1000)) $mega"
+		printf '%s|%s|%-19s%7s%6s   |%s|%s|%s\n' "$name" "$checked" "$(label "$name")" "$size" \
+			"$(ram "$domains") $giga" "$star" "$domains" "$(about "$name")$star"
+	done)
+	say choose
+	explain advice memory="$MEMORY"
+	printf '%10s%-19s%7s%6s   %s\n' '' "$(say head-list)" "$(say head-file)" "$(say head-ram)" "$(say head-blocks)"
+	while checklist "$rows" $room "$(say too-heavy memory="$MEMORY")" "$(say no-room)"; [ -z "$chosen" ]; do
+		explain need-list
+	done
+	choice=$(awk -v chosen=" $(echo $chosen) " '
+		/^[x-] / { $0 = (index(chosen, " " $2 " ") ? "x" : "-") substr($0, 2) } 1' "$CHOICE")
+	printf '%s\n' "$choice" > "$CHOICE"
+}
+
+# --- Mise à jour ---------------------------------------------------------------------------
+
+# Note l'échec de $1, une liste ou all. Réussit si c'est le troisième de suite.
+third() {
+	echo "$1" >> $FAILURES
+	[ "$(grep -cxF "$1" $FAILURES)" -eq 3 ]
+}
+forget() { sed -i "/^$1\$/d" $FAILURES; }
+
+# Garde l'ancienne version de tout, à cause du problème $1 (voir [errors] dans /etc/messages). Son
+# détail est $2, ou ce qu'a écrit dans log le programme en cause.
+give_up() {
+	note kept error="$1" detail="$2" log=log
+	! third all || /usr/local/bin/alert threats-late error="$1" log=log count=3
+	exit 1
+}
+
+# Écrit dans names les domaines du fichier à l'adresse $1, qui en a d'habitude environ $2 et pèse $3 Ko.
+# S'il n'est pas valable, $error et $detail disent pourquoi.
+download() {
+	error=list-download detail=
+	# Tout est en mémoire : au-delà de quatre fois la taille prévue, plus 4 Mo, le fichier est abandonné.
+	# ulimit compte par 512 octets, et arrête wget par le signal 25.
+	limit=$((($3 + 1000) * 4))
+	(ulimit -f $((limit * 2)); exec wget -q -T 60 -O raw "$1") 2> log ||
+		{ [ $? != $((128 + 25)) ] || error=list-long detail="> $limit kB"; return 1; }
+	# Seuls des noms de domaine peuvent entrer dans la configuration d'Unbound, et jamais une
+	# extension entière comme « com »
+	tr A-Z a-z < raw | tr -d '\r' |
+		sed -E 's/^((0\.0\.0\.0|127\.0\.0\.1)[[:space:]]+|\*\.|domain,)//; s/[[:space:],].*//; s/\.$//' |
+		grep -xE '([a-z0-9_-]+\.)+[a-z0-9-]*[a-z][a-z0-9-]*' > names
+	# Refuse un fichier tronqué, ou bien trop court. Certains annoncent leur nombre de lignes.
+	error=list-short
+	lines=$(grep -vcE '^[[:space:]]*(#|$)' raw)
+	announced=$(head -n 50 raw | sed -n 's/^#.*[Ee]ntries *: *\([0-9][0-9,]*\).*/\1/p' | head -n 1 | tr -d ,)
+	rm raw
+	detail=$lines/$announced
+	[ "$lines" -eq "${announced:-$lines}" ] || return
+	count=$(wc -l < names)
+	detail=$count/$2
+	[ "$count" -ge $(($2 / 4)) ]
+}
+
+update() {
+	# Une seule mise à jour à la fois : cron, reprise après panne ou lancement à la main
+	exec 9> /run/update-threats.lock
+	flock -n 9 || { note busy; exit 1; }
+	rm -rf /var/lib/unbound/update
+	mkdir -p /var/lib/unbound/update/parts && cd /var/lib/unbound/update || exit 1
+	trap 'rm -rf /var/lib/unbound/update' EXIT
+	trap exit INT TERM HUP
+	: >> $FAILURES
+
+	# 1. Télécharge chaque liste, sauf si le Pi ne peut pas les contenir toutes. Si l'une manque, sa
+	# dernière version est reprise telle quelle.
+	chosen_lists > lists
+	total=$(awk '{ n += $2 } END { print n + 0 }' lists)
+	[ "$total" -le "$(room "$MEMORY")" ] || give_up memory-short "$(ram "$total") GB > $MEMORY GB"
+	fresh= late= rank=10                            # deux chiffres, pour que le tri garde l'ordre des listes
+	while read -r name domains size url; do
+		rank=$((rank + 1))
+		if download "$url" "$domains" "$size"; then
+			fresh=yes
+			forget "$name"
+		else
+			note skipped list="$(label "$name")" error="$error" detail="$detail" log=log
+			! third "$name" || { late="$late${late:+, }$(label "$name")" reason=$error; cp log late; }
+			sed -n "/^# $name\$/,/^# /s/^local-zone: \"\(.*\)\.\" .*/\1/p" $LIST > names
+		fi
+		tr . , < names | rev | sed "s/\$/ $rank/" >> all
+	done < lists
+	[ -z "$late" ] || /usr/local/bin/alert threats-late lists="$late" error="$reason" log=late count=3
+	[ -n "$fresh" ] || exit 1
+
+	# 2. Réunit les listes, sauf les serveurs dont dépendent les mises à jour et les alertes, et les noms
+	# de homelab.conf : Unbound refuserait qu'ils soient à la fois donnés et bloqués.
+	spared=$({
+		cat "$CHOICE" /etc/apk/repositories /usr/local/lib/alert/* /etc/alert/services/* 2> /dev/null |
+			sed -nE 's#.*https?://([^/:]*).*#\1#p; s#^server=([^/:]*):[0-9]+$#\1#p'
+		sed -nE 's/^[[:space:]]*local-(zone|data):[[:space:]]*"?([^" ]*[^." ])[." ].*/\2/p' /etc/unbound/homelab.conf
+	} | tr A-Z. a-z, | rev)
+	# Les noms étant à l'envers (moc,elpmexe), le tri place chaque domaine juste avant ses sous-domaines,
+	# car la virgule précède les autres signes. Ceux-ci sont retirés : ils sont bloqués avec lui.
+	sort all | awk -v spared="$(echo $spared)" '
+		BEGIN {
+			n = split(spared, names, " ")
+			for (i = 1; i <= n; i++) {
+				name = ""
+				count = split(names[i], part, ",")
+				for (j = 1; j <= count; j++) { name = name part[j] ","; keep[name] = 1 }
+			}
+			last = ","
+		}
+		{
+			name = $1 ","
+			if (index(name, last) == 1 || name in keep) next
+			if (length(name) > 64 && (length(name) > 254 || name ~ /[^,]{64}/)) next
+			last = name
+			print $1 > ("parts/" $2)
+		}'
+	rm all names
+	rank=10
+	while read -r name rest; do
+		rank=$((rank + 1))
+		echo "# $name"
+		[ ! -e parts/$rank ] || rev parts/$rank | tr , . | sed 's/.*/local-zone: "&." inform_redirect/'
+	done < lists > new
+	rm -r /var/lib/unbound/update/parts
+
+	# 3. Charge le tout, si la mémoire et le reste de la configuration le permettent. L'ancienne version
+	# sert jusqu'à la fin.
+	domains=$(grep -c '^local-zone' new)
+	memory=$((domains * 45 / 100 + 50000))
+	free=$(sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo)
+	[ $memory -lt "$free" ] || give_up memory-short "$memory kB > $free kB"
+	sed "s#$LIST#$PWD/new#" /etc/unbound/unbound.conf.d/mydns.conf > check
+	unbound-checkconf check > log 2>&1 || give_up list-refused
+	[ ! -e $LIST ] || ln $LIST old
+	mv new $LIST
+	if rc-service -q mydns status; then
+		# Seule la réponse « ok » prouve la réussite : le code rendu est 0 même en cas d'échec
+		unbound-control -c /etc/unbound/control.conf fast_reload > log 2>&1
+		if ! grep -qx ok log; then
+			[ ! -e old ] || mv old $LIST
+			give_up list-not-loaded
+		fi
+	fi
+
+	# 4. Copie sur la carte, au plus une fois par semaine pour la ménager, sauf si les listes choisies ont
+	# changé
+	. /etc/lbu/lbu.conf
+	MEDIA=/media/$LBU_MEDIA
+	COPY=$MEDIA/threats.conf.gz
+	if [ "$(gunzip -c "$COPY" 2> /dev/null | grep '^#')" != "$(grep '^#' $LIST)" ] || [ -n "$(find "$COPY" -mtime +6)" ]; then
+		mount -o remount,rw "$MEDIA" 2> log || give_up card-locked
+		gzip -c $LIST > "$COPY.tmp" && sync && mv "$COPY.tmp" "$COPY" || rm -f "$COPY.tmp"
+		sync
+		mount -o remount,ro "$MEDIA"
+	fi
+	forget all
+	note done count="$domains"
+}
+
+case $1 in
+--setup)
+	# Le nouveau choix n'est gardé que s'il a pu être chargé
+	before=$(cat "$CHOICE")
+	trap 'printf "%s\n" "$before" > "$CHOICE"' EXIT
+	setup
+	if [ -z "$ROOT" ]; then
+		say loading
+		"$0" || { say cancelled; exit 1; }
+	fi
+	trap - EXIT
+	[ -n "$ROOT" ] || { lbu commit && say saved; }
+	;;
+--list) chosen_lists | while read -r name rest; do label "$name"; done ;;
+-*) say usage ;;
+*) update ;;
+esac

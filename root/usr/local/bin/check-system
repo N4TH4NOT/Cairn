@@ -10,7 +10,7 @@ lookup() { nslookup -type=a "$1" 127.0.0.1 2>&1 | tail -n +3; }
 # Internet donne-t-il une adresse à $1 ? Le nom est d'abord retiré du cache, car Unbound répond de
 # mémoire même quand il n'a plus accès à Internet.
 search() {
-	unbound-control -q flush "$1"
+	unbound-control -q -c /etc/unbound/control.conf flush "$1"
 	answer=$(lookup "$1")
 	echo "$answer" | grep -q '^Address: '
 }
@@ -20,7 +20,7 @@ search() {
 problem() {
 	lookup localhost | grep -q '^Address: ' ||
 		{ echo dns-down; return; }
-	blocked=$(sed -n '1s/^local-zone: "\(.*\)\." .*/\1/p' $LIST)
+	blocked=$(sed -n '/^local-zone: "\(.*\)\." .*/{ s//\1/p; q; }' $LIST)
 	[ -n "$blocked" ] && [ -z "$(lookup "$blocked")" ] ||
 		{ echo filter-down; return; }
 	search alpinelinux.org || search wikipedia.org || search nlnetlabs.nl ||

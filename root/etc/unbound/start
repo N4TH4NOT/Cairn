@@ -9,28 +9,32 @@ export MARKER=/run/mydns.starting
 # Écrit un texte de /etc/messages dans le journal (voir message)
 say() { logger -t mydns -p daemon.err "$(/usr/local/bin/message "mydns.$@")"; }
 
-if [ -e "$MARKER" ]; then
-	printf 'server:\n\tinclude: "%s"\n' "$LIST" > "$MARKER"
-	if ! unbound-checkconf "$MARKER" >/dev/null 2>&1; then
+if [ -e "$MARKER" ] && ! error=$(unbound-checkconf "$CONF" 2>&1); then
+	# Mieux vaut un DNS sans blocage que pas de DNS : la liste est retirée si elle est en cause
+	mv "$LIST" "$LIST.bad"
+	: > "$LIST"
+	if unbound-checkconf "$CONF" >/dev/null 2>&1; then
 		say bad-list
-		: > "$LIST"
+		rm "$LIST.bad"
+	else
+		mv "$LIST.bad" "$LIST"
+		say bad-config detail="$error"
 	fi
-	error=$(unbound-checkconf "$CONF" 2>&1) || say bad-config detail="$error"
 fi
 : > "$MARKER"
 
 # Les deux attentes ci-dessous tournent à côté d'Unbound ; flock évite les doublons
 # quand il est relancé plusieurs fois de suite.
 
-# Démarrage réussi dès qu'Unbound répond (abandon après une minute)
+# Démarrage réussi dès qu'Unbound répond (abandon après cinq minutes)
 (flock -n /run/mydns.watch sh -c '
 	n=0
-	until unbound-control status; do [ $n -lt 120 ] || exit; sleep 0.5; n=$((n + 1)); done
+	until unbound-control -c /etc/unbound/control.conf status; do [ $n -lt 600 ] || exit; sleep 0.5; n=$((n + 1)); done
 	rm -f "$MARKER"' >/dev/null 2>&1 &)
 
-# Liste absente : téléchargée dès que le Pi est à l'heure, avec un essai par minute
+# Domaines bloqués absents : téléchargés dès que le Pi est à l'heure, avec un essai par minute
 [ -s "$LIST" ] || (flock -n /run/mydns.download sh -c '
 	until chronyc waitsync 1; do sleep 1; done
-	until [ -s "$LIST" ] || /etc/periodic/daily/update-threats; do sleep 60; done' >/dev/null 2>&1 &)
+	until [ -s "$LIST" ] || /usr/local/bin/update-threats; do sleep 60; done' >/dev/null 2>&1 &)
 
 exec /usr/sbin/unbound -d -c "$CONF"

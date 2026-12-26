@@ -1,5 +1,6 @@
-# Questions posées dans le terminal, communes à install et à « alert --setup ». Le script
-# appelant définit say, qui affiche un texte de /etc/messages (voir message).
+# Questions posées dans le terminal, communes à install, à « alert --setup » et à
+# « update-threats --setup ». Le script appelant définit say, qui affiche un texte de
+# /etc/messages (voir message).
 
 if [ -t 0 ]; then terminal=$(stty -g); else terminal=; fi
 restore() { [ -z "$terminal" ] || stty "$terminal" 2> /dev/null; }
@@ -48,10 +49,15 @@ confirm() {
 	return 1
 }
 
-# Liste à cocher. $1 a une ligne « nom|x|texte » par choix, x s'il est déjà coché. Les noms
-# cochés sont rendus dans $chosen. Sans terminal, lit une ligne de numéros à inverser.
+# Liste à cocher. $1 a une ligne « nom|x|texte|y|poids|suite » par choix, x s'il est déjà coché, y s'il
+# faut le surligner. Les noms cochés sont rendus dans $chosen. Sans terminal, lit une ligne de numéros à
+# inverser.
+# Si $2 est donné, la somme des poids cochés ne peut pas le dépasser. Un choix qui n'y tient plus est
+# grisé et ne se coche pas : sa suite laisse place à $3 s'il est trop lourd à lui seul, sinon à $4.
 checklist() {
-	items=$1; last=$(echo "$items" | wc -l); at=1
+	items=$1 limit=$2 too_heavy=$3 no_room=$4
+	last=$(echo "$items" | wc -l); at=1
+	toggle 0                                        # ce qui est déjà coché peut dépasser la limite
 	if [ -n "$terminal" ]; then
 		stty -icanon -echo
 		while draw_list; do
@@ -67,16 +73,32 @@ checklist() {
 		done
 		restore
 	else
-		read -r answer
+		read -r answer || leave
 		for n in $answer; do toggle "$n"; done
 		draw_list
 	fi
 	chosen=$(echo "$items" | sed -n 's/^\([^|]*\)|x|.*/\1/p')
 }
-toggle() { items=$(echo "$items" | awk -F'|' -v OFS='|' -v n="$1" 'NR == n { $2 = $2 == "x" ? "" : "x" } 1'); }
+# Coche ou décoche le choix $1, puis marque d'un - ceux qui ne tiennent plus
+toggle() {
+	items=$(echo "$items" | awk -F'|' -v OFS='|' -v n="$1" -v limit="$limit" '
+		NR == n && $2 != "-" { $2 = $2 == "x" ? "" : "x" }
+		$2 == "x" { if (limit && total + $5 > limit) $2 = ""; else total += $5 }
+		{ row[NR] = $0 }
+		END {
+			for (i = 1; i <= NR; i++) {
+				$0 = row[i]
+				if (limit && $2 != "x") $2 = total + $5 > limit ? "-" : ""
+				print
+			}
+		}')
+}
 draw_list() {
-	echo "$items" | awk -F'|' -v at=$at '{
-		printf " %s %2d [%s] %s\n", NR == at ? ">" : " ", NR, $2 == "x" ? "x" : " ", $3 }'
+	echo "$items" | awk -F'|' -v at=$at -v limit="$limit" -v heavy="$too_heavy" -v full="$no_room" -v color="$terminal" '{
+		end = $2 != "-" ? $6 : $5 + 0 > limit + 0 ? heavy : full
+		line = sprintf(" %s %2d [%s] %s%s", NR == at ? ">" : " ", NR, $2 == "" ? " " : $2, $3, end)
+		style = $2 == "-" ? 2 : $4 ? "1;32" : 0
+		print color ? "\033[" style "m" line "\033[0m\033[K" : line }'
 }
 
 # Affiche le code de la touche frappée ; une flèche en envoie trois à la suite
