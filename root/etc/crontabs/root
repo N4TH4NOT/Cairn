@@ -5,5 +5,5 @@
 0	2	*	*	*	run-parts /etc/periodic/daily
 0	3	*	*	6	run-parts /etc/periodic/weekly
 0	5	1	*	*	run-parts /etc/periodic/monthly
-# Mises à jour, puis nouvelle version d'Alpine s'il y en a une : jours impairs à 3 h UTC (4 h en hiver, 5 h en été)
-0	3	*/2	*	*	update-system && upgrade-system
+# Mises à jour, puis nouvelle version d'Alpine s'il y en a une : jours impairs
+20	@HOUR@	*/2	*	*	update-system && upgrade-system

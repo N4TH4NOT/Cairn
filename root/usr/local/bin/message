@@ -3,7 +3,7 @@
 #   message                     toutes les alertes, avec des valeurs d'exemple
 #   message NOM [mot=valeur…]   une seule
 #   message CODE                l'explication d'une erreur
-# ROOT est le dossier du système à lire, vide pour celui-ci.
+# ROOT est le dossier du système à lire, vide pour celui-ci (voir install).
 CONF=$ROOT/etc/alert/messages.conf
 
 if [ $# = 0 ]; then
@@ -11,6 +11,8 @@ if [ $# = 0 ]; then
 		echo "[${example%% *}]"; "$0" $example; echo
 	done <<-'FIN'
 		test
+		ready
+		setup-blocked code=E13
 		threats-late code=E21
 		update-late code=E22 count=2
 		update-blocked code=E11

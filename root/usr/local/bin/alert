@@ -5,7 +5,7 @@
 #   alert                     renvoie ce qui n'est pas parti (cron, tous les quarts d'heure)
 #   alert --setup             choisit les services, puis les essaie
 #   alert --list              affiche les services actifs
-# ROOT est le dossier du système à régler, vide pour celui-ci.
+# ROOT est le dossier du système à régler, vide pour celui-ci (voir install).
 LIB=$ROOT/usr/local/lib/alert
 SERVICES=$ROOT/etc/alert/services
 

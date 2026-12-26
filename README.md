@@ -12,11 +12,25 @@ ordinateur sous Linux avec une clé SSH (`ssh-keygen` pour en créer une).
    version 3.25 ou plus récente, fichier `aarch64.img.gz`. L'écrire sur la carte, par
    exemple avec Raspberry Pi Imager.
 2. Rebrancher la carte, puis lancer `./install /media/$USER/PIBOOT`, avec le dossier où elle
-   est montée. Deux questions sont posées : l'adresse de la box et celle à donner au DNS.
-3. Mettre la carte dans le Pi et le brancher. Il termine seul en quelques minutes.
+   est montée, et répondre aux questions ci-dessous.
+3. Mettre la carte dans le Pi et le brancher. Il termine seul en quelques minutes, puis envoie
+   l'alerte « en service » par les services cochés.
 4. Dans les réglages DHCP de la box, indiquer l'adresse du DNS comme seul serveur DNS.
 
-Les fichiers installés sont dans `root/`, chacun à son emplacement sur le Pi.
+| Question | Conflit signalé |
+|---|---|
+| adresse de la box | |
+| adresse fixe du DNS | déjà utilisée par une machine du réseau |
+| nom d'hôte | déjà porté par une autre machine |
+| domaine du réseau local | déjà annoncé par la box, ou `.local` |
+| machines à nommer | nom donné deux fois, toujours refusé |
+| autres réseaux à servir, un VPN par exemple | réseau public, toujours refusé |
+| heure des mises à jour | |
+| services d'alerte, dans une liste à cocher | message d'essai refusé ou pas arrivé |
+
+Les autres réponses peuvent être gardées malgré le conflit. Un récapitulatif permet de tout
+corriger avant d'écrire la carte. Les fichiers installés sont dans `root/`, chacun à son
+emplacement sur le Pi ; les mots `@…@` y sont remplacés par les réponses.
 
 ## Système de base
 
@@ -33,10 +47,13 @@ Unbound interroge lui-même les serveurs racine d'Internet, sans résolveur tier
 
 | Fichier de `/etc/unbound` | Rôle |
 |---|---|
-| `homelab.conf` | noms du réseau local, en `.home.arpa` |
+| `homelab.conf` | noms du réseau local, dans le domaine choisi |
 | `custom.conf` | domaines à bloquer ou à autoriser soi-même |
 | `access.conf` | réseaux servis ; un VPN ou un préfixe IPv6 s'ajoutent ici |
 | `unbound.conf.d/mydns.conf` | cache et sécurité |
+
+Les noms de `homelab.conf` passent avant ceux d'Internet. Le domaine choisi peut donc aussi
+exister sur Internet : ses autres noms y restent cherchés.
 
 Pour appliquer un changement sans coupure, puis le garder :
 
@@ -80,10 +97,10 @@ Une alerte part quand quelque chose ne va pas, par tous les services cochés :
 | SMS par OVHcloud | un compte SMS avec des crédits ; convient à tous les opérateurs |
 | SMS par un opérateur | être client d'Andrews & Arnold (Royaume-Uni), Free Mobile (France), Orange (Afrique et Moyen-Orient) ou sipgate (Allemagne) |
 
-`alert --setup`, à lancer sur le Pi, ouvre la liste à cocher et envoie un essai. Si un service
-est injoignable, l'alerte attend sur la carte et repart au plus tard un quart d'heure après
-son retour. Sans aucun service, les alertes restent dans `/var/log/messages`. Pour ajouter un
-service, il suffit d'un fichier dans `/usr/local/lib/alert`, sur le modèle des autres.
+`alert --setup` rouvre la liste à cocher et envoie un essai. Si un service est injoignable,
+l'alerte attend sur la carte et repart au plus tard un quart d'heure après son retour. Sans
+aucun service, les alertes restent dans `/var/log/messages`. Pour ajouter un service, il
+suffit d'un fichier dans `/usr/local/lib/alert`, sur le modèle des autres.
 
 ### Textes
 
@@ -111,7 +128,8 @@ envoyer, et `lbu commit` garde les changements.
 
 ## Mises à jour de sécurité
 
-`update-system` passe un jour sur deux à 3 h UTC, réglable dans `/etc/crontabs/root`. Les
+`update-system` passe un jour sur deux, à l'heure choisie, réglable dans
+`/etc/crontabs/root`. Le Pi suit le fuseau horaire de l'ordinateur qui l'a installé. Les
 paquets sont installés et essayés en mémoire, puis écrits sur la carte si `check-system` ne
 trouve aucun problème. Sinon, le Pi redémarre sur la version précédente.
 

@@ -18,7 +18,7 @@ finish() {
 
 	# Certificat du DNS chiffré : propre à chaque installation, valable 20 ans
 	if [ ! -s $KEY ]; then
-		name=$(hostname).home.arpa
+		name=$(hostname).$(sed -n 's/^search //p' /etc/resolv.conf)
 		address=$(ip -4 -o address show eth0 | sed -n 's/.* inet \([0-9.]*\).*/\1/p' | head -n 1)
 		openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 7300 \
 			-subj "/CN=$name" -addext "subjectAltName=DNS:$name,IP:$address" \
@@ -28,7 +28,11 @@ finish() {
 
 	# Au démarrage, le service télécharge aussi la liste de menaces
 	rc-service mydns restart
-	until check-system 300; do :; done
+	until issue=$(check-system 300); do
+		echo "$issue"
+		[ -n "$warned" ] || alert setup-blocked code=${issue%% *}
+		warned=yes
+	done
 
 	# Place pour les futures versions d'Alpine (voir upgrade-system)
 	if [ ! -b /dev/mmcblk0p3 ]; then
@@ -40,6 +44,7 @@ finish() {
 	rm /etc/local.d/first-boot.start /etc/runlevels/default/local
 	lbu commit || return
 	echo "installation terminée"
+	alert ready
 	update-system                                   # correctifs parus depuis cette image d'Alpine
 	reboot
 }

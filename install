@@ -1,45 +1,189 @@
 #!/bin/sh
 # Prépare une carte SD où l'image d'Alpine pour Raspberry Pi vient d'être écrite. Le Pi
 # termine seul l'installation à son premier démarrage (voir first-boot).
-#   ./install CARTE              nouvelle installation : pose deux questions
+#   ./install CARTE              nouvelle installation : pose quelques questions
 #   ./install CARTE SAUVEGARDE   reprend tous les réglages d'une installation existante
 CARD=$1
 BACKUP=$2
-HERE=$(dirname "$0")
+HERE=$(cd "$(dirname "$0")" && pwd)
+export LC_ALL=C                                 # a-z ne désigne alors que des lettres sans accent
+. "$HERE/root/usr/local/lib/prompt"
 
 stop() { echo "$1" >&2; exit 1; }
 
-# Pose la question $1. Entrée seule donne la réponse proposée, $2.
-ask() { printf '%s [%s] : ' "$1" "$2" >&2; read -r answer; echo "${answer:-$2}"; }
+# Signale un conflit : la réponse n'est gardée que si on le confirme
+conflict() { explain "Conflit : $1"; confirm "   Garder cette réponse quand même ?" n; }
+
+# --- Adresses ----------------------------------------------------------------------------
 
 ipv4() {
 	n='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
-	echo "$1" | grep -qxE "$n(\.$n){3}" || stop "Adresse incorrecte : $1"
+	echo "$1" | grep -qxE "$n(\.$n){3}"
+}
+prefix() { echo "$1" | grep -qxE '[89]|[12][0-9]|3[0-2]'; }
+number() { echo "$1" | { IFS=. read -r a b c d; echo $(((a << 24) + (b << 16) + (c << 8) + d)); }; }
+
+# Les adresses $1 et $2 sont-elles dans le même réseau, de préfixe $3 ?
+same_network() { [ $(($(number "$1") >> (32 - $3))) = $(($(number "$2") >> (32 - $3))) ]; }
+
+# Le réseau $1 est-il privé ? Le DNS ne doit jamais être ouvert à tout Internet.
+private() {
+	for range in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10; do
+		[ "${1#*/}" -lt "${range#*/}" ] || ! same_network "${1%/*}" "${range%/*}" "${range#*/}" || return 0
+	done
+	return 1
 }
 
+# Une machine utilise-t-elle cette adresse ? Celles qui ignorent ping donnent quand même
+# leur adresse matérielle.
+in_use() { ping -c 1 -W 1 "$1" > /dev/null 2>&1 || ip neigh show "$1" 2> /dev/null | grep -q lladdr; }
+
+# --- Questions, dans l'ordre du récapitulatif ----------------------------------------------
+
+ask_router() { ask "1. Adresse de la box" "$router" check_router; router=$answer; }
+check_router() { ipv4 "$1" || refuse "Il faut une adresse comme 192.168.0.1"; }
+
+ask_address() {
+	ask "2. Adresse fixe du DNS, hors plage DHCP" "${address:-${router%.*}.53}/${bits:-24}" check_address
+	address=${answer%/*}; bits=${answer#*/}
+}
+check_address() {
+	case $1 in */*) ;; *) set -- "$1/24"; answer=$1 ;; esac
+	new=${1%/*} size=${1#*/}
+	ipv4 "$new" && prefix "$size" || { refuse "Il faut une adresse comme 192.168.0.53/24"; return; }
+	same_network "$new" "$router" "$size" ||
+		{ refuse "Cette adresse n'est pas dans le réseau de la box, $router/$size."; return; }
+	last=$(((1 << (32 - size)) - 1)); rank=$(($(number "$new") & last))
+	[ "$new" != "$router" ] && [ $rank != 0 ] && [ $rank != $last ] ||
+		{ refuse "Cette adresse est réservée à la box ou au réseau."; return; }
+	! in_use "$new" || conflict "une machine utilise déjà $new."
+}
+
+ask_host() { ask "3. Nom d'hôte du DNS" "$host" check_host; host=$answer; }
+check_host() {
+	answer=$(echo "$1" | tr '[:upper:]' '[:lower:]')
+	echo "$answer" | grep -qxE '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?' ||
+		{ refuse "Il faut des lettres sans accent, des chiffres ou des tirets, comme mydns"; return; }
+	for name in "$answer" "$answer.local"; do
+		other=$(timeout 2 getent ahostsv4 "$name" | sed -n '1s/ .*//p')
+		[ -z "$other" ] || [ "$other" = "$address" ] || { conflict "$answer désigne déjà la machine $other."; return; }
+	done
+}
+
+ask_domain() { ask "4. Domaine du réseau local" "$domain" check_domain; domain=$answer; }
+# Un domaine qui existe sur Internet convient : les noms donnés ici passent avant les siens. Seul un
+# domaine déjà annoncé sur le réseau local pose problème.
+check_domain() {
+	answer=$(echo "$1" | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')
+	echo "$answer" | grep -qxE '([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z]([a-z0-9-]*[a-z0-9])?' ||
+		{ refuse "Il faut un nom comme home.arpa ou maison.internal"; return; }
+	# Un nom absent d'ici est cherché sur Internet, sauf dans un domaine réservé aux réseaux privés
+	case $answer in
+	local | *.local) zone=static; conflict ".local est réservé à Bonjour et Avahi, qui se passent de DNS."; return ;;
+	home.arpa | *.home.arpa | internal | *.internal) zone=static ;;
+	*) zone=transparent ;;
+	esac
+	! sed -n 's/^search //p' /etc/resolv.conf 2> /dev/null | tr ' ' '\n' | grep -qxF "$answer" ||
+		conflict "la box annonce déjà $answer. Elle et ce DNS peuvent donner des adresses différentes pour un même nom. À garder si les appareils n'ont que ce DNS : « nas » tout court suffira."
+}
+
+ask_machines() {
+	echo "5. Machines à nommer, une par ligne, comme « nas 192.168.0.10 »"
+	machines=
+	while ask "   Entrée seule pour finir" '' check_machine; [ -n "$answer" ]; do
+		machines="$machines$answer
+"
+	done
+}
+check_machine() {
+	[ -n "$1" ] || return 0
+	set -- $(echo "$1" | tr '[:upper:]' '[:lower:]' | sed "s/\.$domain / /")    # le domaine est ajouté après
+	[ $# = 2 ] && ipv4 "$2" && echo "$1" | grep -qxE '([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?' ||
+		{ refuse "Il faut un nom sans accent puis une adresse, comme « nas 192.168.0.10 »"; return; }
+	! printf '%s\n%s' "$host" "$machines" | cut -d' ' -f1 | grep -qxF "$1" ||
+		{ refuse "Le nom $1 est déjà pris."; return; }
+	answer="$1 $2"
+}
+
+ask_networks() {
+	ask "6. Autres réseaux à servir, celui d'un VPN par exemple" "${networks:-aucun}" check_networks
+	networks=$answer
+}
+check_networks() {
+	[ "$1" != aucun ] || { answer=; return 0; }
+	for network in $1; do
+		ipv4 "${network%/*}" && prefix "${network#*/}" && private "$network" ||
+			{ refuse "Il faut un réseau privé comme 10.8.0.0/24 : ce DNS ne doit pas être ouvert à tout Internet."; return; }
+	done
+}
+
+ask_hour() { ask "7. Heure des mises à jour automatiques, de 0 à 23" "$hour" check_hour; hour=$answer; }
+check_hour() { echo "$1" | grep -qxE '1?[0-9]|2[0-3]' || refuse "Il faut un nombre de 0 à 23."; }
+
+ask_alerts() { printf '8. '; fill_in; ROOT=$T "$T/usr/local/bin/alert" --setup || exit; }
+
+# Copie root/ dans $T, avec les réponses données
+fill_in() {
+	# Les mêmes droits que sur le Pi, quels que soient ceux du dépôt
+	cp -R "$HERE/root/." "$T" && chmod -R u=rwX,go=rX "$T" || exit 1
+	grep -rl '@[A-Z]*@' "$T/etc" | xargs sed -i "s/@ROUTER@/$router/g; s/@ADDRESS@/$address/g; s/@PREFIX@/$bits/g
+		s/@HOST@/$host/g; s/@DOMAIN@/$domain/g; s/@ZONE@/$zone/g; s/@HOUR@/$hour/g"
+	printf %s "$machines" | while read -r name ip; do
+		printf 'local-data: "%s.%s. IN A %s"\nlocal-data-ptr: "%s %s.%s"\n' "$name" "$domain" "$ip" "$ip" "$name" "$domain"
+	done >> "$T/etc/unbound/homelab.conf"
+	for network in $networks; do echo "access-control: $network allow"; done >> "$T/etc/unbound/access.conf"
+	# Le Pi est réglé sur le même fuseau horaire que cet ordinateur
+	[ ! -e /etc/localtime ] || cp -L /etc/localtime "$T/etc/localtime"
+}
+
+commas() { tr '\n' ',' | sed 's/,$//; s/,/, /g'; }
+show_answers() {
+	services=$(ROOT=$T "$T/usr/local/bin/alert" --list | commas)
+	names=$(printf %s "$machines" | sed 's/ .*//' | commas)
+	cat <<-FIN
+
+		Récapitulatif
+		1. Box                  $router
+		2. Adresse du DNS       $address/$bits
+		3. Nom d'hôte           $host
+		4. Domaine              $domain
+		5. Machines             ${names:-aucune}
+		6. Autres réseaux       ${networks:-aucun}
+		7. Mises à jour         un jour sur deux, vers $hour h
+		8. Alertes              ${services:-aucune}
+
+	FIN
+}
+check_number() { [ -z "$1" ] || echo "$1" | grep -qx '[1-8]' || refuse "Il faut un numéro de 1 à 8, ou Entrée seule."; }
+
+# --- Carte -------------------------------------------------------------------------------
+
 [ -d "$CARD/apks/aarch64" ] && [ -e "$CARD/config.txt" ] ||
-	stop "Utilisation : ./install CARTE [SAUVEGARDE]. CARTE est le dossier d'une carte où l'image d'Alpine vient d'être écrite."
-keys=$(cat ~/.ssh/id_*.pub 2>/dev/null) || stop "Aucune clé SSH sur cet ordinateur. Pour en créer une : ssh-keygen"
+	stop "Utilisation : ./install CARTE [SAUVEGARDE]
+CARTE est le dossier d'une carte où l'image d'Alpine vient d'être écrite."
+keys=$(cat ~/.ssh/id_*.pub 2> /dev/null) || stop "Aucune clé SSH sur cet ordinateur. Pour en créer une : ssh-keygen"
 branch=$(sed -n 's/^alpine-rpi-\([0-9]*\.[0-9]*\)\..*/\1/p' "$CARD/.alpine-release")
 [ -n "$branch" ] || stop "Version d'Alpine illisible sur la carte."
+[ -z "$(ls "$CARD"/*.apkovl.tar.gz 2> /dev/null)" ] ||
+	confirm "Cette carte contient déjà une configuration. La remplacer ?" n || exit 1
 
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
 if [ -n "$BACKUP" ]; then
 	tar -xpzf "$BACKUP" -C "$T" && [ -e "$T/etc/init.d/mydns" ] || stop "Sauvegarde illisible : $BACKUP"
 else
-	router=$(ip route 2>/dev/null | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)
-	router=$(ask "Adresse de la box" "$router")
-	ipv4 "$router"
-	address=$(ask "Adresse fixe du DNS, libre et hors de la plage DHCP de la box" "${router%.*}.53/24")
-	case $address in */*) prefix=${address#*/} ;; *) prefix=24 ;; esac
-	address=${address%/*}
-	ipv4 "$address"
-	[ "$prefix" != 24 ] || [ "${address%.*}" = "${router%.*}" ] || stop "La box et le DNS ne sont pas dans le même réseau."
-
-	# Les mêmes droits que sur le Pi, quels que soient ceux du dépôt
-	cp -R "$HERE/root/." "$T" && chmod -R u=rwX,go=rX "$T" || exit 1
-	grep -rl '@[A-Z]*@' "$T" | xargs sed -i "s/@ADDRESS@/$address/; s/@PREFIX@/$prefix/; s/@ROUTER@/$router/"
+	router=$(ip route 2> /dev/null | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)
+	host=mydns domain=home.arpa hour=3
+	echo "Entrée seule garde la réponse entre crochets."
+	for question in router address host domain machines networks hour alerts; do ask_$question; done
+	while show_answers; ask "Numéro d'une réponse à changer, ou Entrée pour écrire la carte" '' check_number; [ -n "$answer" ]; do
+		case $answer in
+		1) ask_router; same_network "$address" "$router" "$bits" || { address=; ask_address; } ;;
+		2) ask_address ;; 3) ask_host ;; 4) ask_domain ;;
+		5) ask_machines ;; 6) ask_networks ;; 7) ask_hour ;; 8) ask_alerts ;;
+		esac
+	done
+	fill_in
 fi
 
 # Ce qui dépend de la carte, de la version d'Alpine et de cet ordinateur
@@ -47,12 +191,20 @@ mkdir -p "$CARD/cache" "$T/etc/lbu" "$T/etc/local.d" "$T/root/.ssh"
 echo LBU_MEDIA=mmcblk0p1 > "$T/etc/lbu/lbu.conf"
 printf '%s\n' /media/mmcblk0p1/apks "https://dl-cdn.alpinelinux.org/alpine/v$branch/main" > "$T/etc/apk/repositories"
 ln -sfn /media/mmcblk0p1/cache "$T/etc/apk/cache"
-cp "$HERE/first-boot" "$T/etc/local.d/first-boot.start"
+cp "$HERE/first-boot" "$T/etc/local.d/first-boot.start" && chmod 755 "$T/etc/local.d/first-boot.start"
 ln -sf /etc/init.d/local "$T/etc/runlevels/default/local"
 echo "$keys" >> "$T/root/.ssh/authorized_keys"
 sort -u -o "$T/root/.ssh/authorized_keys" "$T/root/.ssh/authorized_keys"
 chmod -R go= "$T/root" "$T/etc/crontabs/root"
+[ ! -d "$T/etc/alert/services" ] || chmod -R go= "$T/etc/alert/services"
 
-tar -C "$T" --owner=0 --group=0 -czf "$CARD/$(cat "$T/etc/hostname").apkovl.tar.gz" $(ls "$T") && sync ||
+# Une seule configuration sur la carte, sinon Alpine pourrait démarrer avec l'ancienne
+tar -C "$T" --owner=0 --group=0 -czf "$CARD/new.tmp" $(ls "$T") && rm -f "$CARD"/*.apkovl.tar.gz &&
+	mv "$CARD/new.tmp" "$CARD/$(cat "$T/etc/hostname").apkovl.tar.gz" && sync ||
 	stop "La carte est pleine ou protégée en écriture."
-echo "Carte prête. Une fois dans le Pi, le DNS répondra en quelques minutes à l'adresse $(sed -n 's/^[[:space:]]*address \([0-9.]*\).*/\1/p' "$T/etc/network/interfaces")."
+address=$(sed -n 's/^[[:space:]]*address \([0-9.]*\).*/\1/p' "$T/etc/network/interfaces")
+echo "Carte prête : l'éjecter, la mettre dans le Pi, puis le brancher."
+echo "Le DNS répondra en quelques minutes à l'adresse $address."
+[ -n "$BACKUP" ] ||
+	echo "Il restera à la donner à la box, dans ses réglages DHCP, comme seul serveur DNS."
+[ -z "$(ls "$T/etc/alert/services" 2> /dev/null)" ] || echo "Une alerte préviendra quand il sera en service."

@@ -1,4 +1,4 @@
-# Questions posées dans le terminal par « alert --setup »
+# Questions posées dans le terminal, communes à install et à « alert --setup ».
 
 if [ -t 0 ]; then terminal=$(stty -g); else terminal=; fi
 restore() { [ -z "$terminal" ] || stty "$terminal" 2> /dev/null; }
