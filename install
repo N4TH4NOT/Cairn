@@ -1,5 +1,6 @@
 #!/bin/sh
-# Prépare une carte SD où l'image d'Alpine pour Raspberry Pi vient d'être écrite.
+# Prépare une carte SD où l'image d'Alpine pour Raspberry Pi vient d'être écrite. Le Pi
+# termine seul l'installation à son premier démarrage (voir first-boot).
 #   ./install CARTE
 CARD=$1
 HERE=$(dirname "$0")
@@ -37,14 +38,16 @@ cp -R "$HERE/root/." "$T" && chmod -R u=rwX,go=rX "$T" || exit 1
 grep -rl '@[A-Z]*@' "$T" | xargs sed -i "s/@ADDRESS@/$address/; s/@PREFIX@/$prefix/; s/@ROUTER@/$router/"
 
 # Ce qui dépend de la carte, de la version d'Alpine et de cet ordinateur
-mkdir -p "$CARD/cache" "$T/etc/lbu" "$T/root/.ssh"
+mkdir -p "$CARD/cache" "$T/etc/lbu" "$T/etc/local.d" "$T/root/.ssh"
 echo LBU_MEDIA=mmcblk0p1 > "$T/etc/lbu/lbu.conf"
 printf '%s\n' /media/mmcblk0p1/apks "https://dl-cdn.alpinelinux.org/alpine/v$branch/main" > "$T/etc/apk/repositories"
 ln -sfn /media/mmcblk0p1/cache "$T/etc/apk/cache"
+cp "$HERE/first-boot" "$T/etc/local.d/first-boot.start"
+ln -sf /etc/init.d/local "$T/etc/runlevels/default/local"
 echo "$keys" >> "$T/root/.ssh/authorized_keys"
 sort -u -o "$T/root/.ssh/authorized_keys" "$T/root/.ssh/authorized_keys"
 chmod -R go= "$T/root"
 
 tar -C "$T" --owner=0 --group=0 -czf "$CARD/$(cat "$T/etc/hostname").apkovl.tar.gz" $(ls "$T") && sync ||
 	stop "La carte est pleine ou protégée en écriture."
-echo "Carte prête. Une fois dans le Pi, il répondra à l'adresse $(sed -n 's/^[[:space:]]*address \([0-9.]*\).*/\1/p' "$T/etc/network/interfaces")."
+echo "Carte prête. Une fois dans le Pi, le DNS répondra en quelques minutes à l'adresse $(sed -n 's/^[[:space:]]*address \([0-9.]*\).*/\1/p' "$T/etc/network/interfaces")."

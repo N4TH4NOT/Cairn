@@ -1,0 +1,26 @@
+#!/sbin/openrc-run
+description="DNS maison (Unbound), chargé pendant que le réseau s'établit"
+
+supervisor=supervise-daemon
+command=/usr/sbin/unbound
+command_args=-d
+pidfile=/run/mydns.pid
+# Toute la maison dépend de ce DNS : il est relancé autant de fois qu'il le faut
+respawn_delay=1
+respawn_max=0
+# Même piraté, Unbound ne peut pas redevenir root
+no_new_privs=yes
+
+depend() {
+	need localmount
+	after bootmisc modules
+	before networking
+	provide dns
+}
+
+start_pre() {
+	# Les sauvegardes de la carte SD contiennent des secrets (mot de passe, clés
+	# SSH) et son format FAT ignore les permissions : seul root peut y accéder.
+	chmod 700 /media
+	return 0
+}

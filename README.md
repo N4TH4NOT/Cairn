@@ -14,6 +14,7 @@ ordinateur sous Linux avec une clé SSH (`ssh-keygen` pour en créer une).
 2. Rebrancher la carte, puis lancer `./install /media/$USER/PIBOOT`, avec le dossier où elle
    est montée. Deux questions sont posées : l'adresse de la box et celle à donner au DNS.
 3. Mettre la carte dans le Pi et le brancher. Il termine seul en quelques minutes.
+4. Dans les réglages DHCP de la box, indiquer l'adresse du DNS comme seul serveur DNS.
 
 Les fichiers installés sont dans `root/`, chacun à son emplacement sur le Pi.
 
@@ -25,3 +26,23 @@ Les fichiers installés sont dans `root/`, chacun à son emplacement sur le Pi.
   `lbu commit`**, qui enregistre `/etc` et les chemins de
   [`lbu.list`](root/etc/apk/protected_paths.d/lbu.list) sur la carte.
 - L'adresse du Pi et celle de la box sont dans `/etc/network/interfaces`.
+
+## DNS
+
+Unbound interroge lui-même les serveurs racine d'Internet, sans résolveur tiers.
+
+| Fichier de `/etc/unbound` | Rôle |
+|---|---|
+| `homelab.conf` | noms du réseau local, en `.home.arpa` |
+| `custom.conf` | domaines à bloquer soi-même |
+| `access.conf` | réseaux servis ; un VPN ou un préfixe IPv6 s'ajoutent ici |
+| `unbound.conf.d/mydns.conf` | cache et sécurité |
+
+Pour appliquer un changement sans coupure, puis le garder :
+
+    unbound-checkconf && unbound-control fast_reload && lbu commit
+
+`lbu commit` refuse une configuration que le DNS ne saurait pas relire. Le service
+s'appelle `mydns` et redémarre tout seul s'il s'arrête.
+
+Ce DNS n'est pas fait pour être ouvert à tout Internet. Hors de chez soi, passer par un VPN.

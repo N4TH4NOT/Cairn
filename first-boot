@@ -1,0 +1,24 @@
+#!/bin/sh
+# Premier démarrage d'une carte préparée par install : télécharge ce qui manque, puis
+# s'efface. Si le courant est coupé avant la fin, tout recommence au démarrage suivant.
+# Pour suivre : grep first-boot /var/log/messages
+
+finish() {
+	# Le DNS de la box dépanne en attendant le nôtre
+	cp /etc/resolv.conf /run/resolv.conf
+	echo "nameserver $(ip route | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)" > /etc/resolv.conf
+	rc-service --quiet chronyd restart
+	until chronyc waitsync 1 > /dev/null 2>&1; do sleep 1; done     # HTTPS a besoin de l'heure
+
+	# Paquets absents de l'image d'Alpine
+	until apk add --quiet --update-cache $(cat /etc/apk/world); do sleep 10; done
+	cp /run/resolv.conf /etc/resolv.conf
+
+	rc-service mydns restart
+
+	rm /etc/local.d/first-boot.start /etc/runlevels/default/local
+	lbu commit && echo "installation terminée"
+}
+
+echo "installation en cours" | logger -t first-boot
+finish < /dev/null 2>&1 | logger -t first-boot &

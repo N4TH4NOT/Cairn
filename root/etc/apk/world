@@ -1,3 +1,5 @@
 alpine-base
 chrony
 openssh
+unbound
+!unbound-openrc
