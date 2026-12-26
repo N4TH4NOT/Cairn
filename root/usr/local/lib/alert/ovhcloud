@@ -15,7 +15,7 @@ send() {
 	body="to=00$(setting phone | tr -d +)&message=$(encode "$(printf %s "$text" | tr '\n' '\r')")"
 	for key in account login password from; do body="$body&$key=$(encode "$(setting $key)")"; done
 	post https://www.ovh.com/cgi-bin/sms/http2sms.cgi "$body&contentType=text/json&smsCoding=2&noStop=1" || return
-	code=$(sed -n 's/.*"status" *: *\([0-9]*\).*/\1/p' "$TMP/answer")
+	protocol=http2sms code=$(sed -n 's/.*"status" *: *\([0-9]*\).*/\1/p' "$TMP/answer")
 	case $code in
 	1??) return 0 ;;
 	'') return 1 ;;

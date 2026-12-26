@@ -12,7 +12,7 @@ is_email() { echo "$1" | grep -qE '^[^ <>@]+@[^ <>@]+$' || refuse need-email; }
 # certificat est vérifié avant d'envoyer le mot de passe.
 send() {
 	server=$(setting server); host=${server%:*}; port=${server##*:}
-	url=smtp://$host
+	url=smtp://$host protocol=SMTP
 	{
 		printf 'From: %s\nTo: %s\nDate: %s\nSubject:' "$(setting from)" "$(setting to)" "$(date -R)"
 		# La première ligne sert d'objet, codée mot par mot pour garder les accents

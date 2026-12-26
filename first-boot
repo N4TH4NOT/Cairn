@@ -30,7 +30,7 @@ finish() {
 	rc-service mydns restart
 	until issue=$(check-system 300); do
 		echo "$issue"
-		[ -n "$warned" ] || alert setup-blocked code=${issue%% *}
+		[ -n "$warned" ] || alert setup-blocked error="$issue"
 		warned=yes
 	done
 

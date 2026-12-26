@@ -10,6 +10,6 @@ send() {
 	post https://sms.aa.net.uk/sms.cgi "$(printf '{"username":"%s","password":"%s","da":"%s","ud":"%s"}' \
 		"$(setting user)" "$(json "$(setting pass)")" "$(setting phone)" "$(json "$text")")" || return
 	! grep -q '^OK' "$TMP/answer" || return 0
-	code=$(sed -n 's/^ERR:\([0-9]*\).*/\1/p' "$TMP/answer")
+	protocol=AAISP code=$(sed -n 's/^ERR:\([0-9]*\).*/\1/p' "$TMP/answer")
 	[ -n "$code" ] && return 2 || return 1
 }

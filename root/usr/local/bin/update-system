@@ -26,12 +26,13 @@ pending() {
 
 packages() { apk "$@" list -I 2>/dev/null | cut -d' ' -f1 | sort; }
 
-# Le code du problème éventuel est dans $code. Le verrou (9) ne doit pas survivre dans ses commandes.
-healthy() { code=$(check-system 9>&-) || { code=${code%% *}; return 1; }; }
+# Met dans $error l'explication du problème éventuel. Le verrou (9) ne doit pas survivre dans
+# les commandes de check-system.
+healthy() { error=$(check-system 9>&-); }
 
 rollback() {
 	say cancelled packages="$updated"
-	alert update-undone code=$1
+	alert update-undone error="$1"
 	reboot
 	exit 1
 }
@@ -83,8 +84,8 @@ boots_same $TMP/cache && outdated=no || outdated=yes
 n=1
 until apk_ram update && apk_ram cache download --upgrade && apk_ram upgrade --simulate; do
 	if [ $n -lt 5 ]; then n=$((n + 1)); sleep 60; continue; fi
-	say offline detail="$(grep -m 1 -E '^(ERROR|WARNING)' $LOG || tail -n 1 $LOG)"
-	[ ! -e $FAILED ] || alert update-late code=E22 count=2
+	say postponed error=packages-download log=$LOG
+	[ ! -e $FAILED ] || alert update-late error=packages-download log=$LOG count=2
 	: > $FAILED
 	exit 1
 done
@@ -92,12 +93,12 @@ rm -f $FAILED
 updated=$(pending)
 
 # 2. Installe, relance ce qui a changé et vérifie que tout marche encore
-healthy || { alert update-blocked code=$code; exit 1; }
+healthy || { alert update-blocked error="$error"; exit 1; }
 if [ -n "$updated" ]; then
 	# Hors ligne, apk ne signale pas un paquet absent du cache : on vérifie qu'il n'en reste aucun
-	apk_ram --no-network upgrade && [ -z "$(pending)" ] || rollback E51
+	apk_ram --no-network upgrade && [ -z "$(pending)" ] || rollback install-incomplete
 	restart_changed
-	healthy || rollback $code
+	healthy || rollback "$error"
 	say installed packages="$updated"
 	outdated=yes
 fi
@@ -109,9 +110,9 @@ if boots_same $TMP/cache; then
 	mount -o remount,rw $CARD && save_to_card && saved=yes || saved=no
 	sync; mount -o remount,ro $CARD
 	[ $saved = no ] || { say saved; exit 0; }
-	code=E41
+	error=card-full
 else
-	code=E52
+	error=rehearsal-failed
 fi
-alert update-unsaved code=$code
+alert update-unsaved error=$error
 exit 1

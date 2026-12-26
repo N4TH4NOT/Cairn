@@ -2,27 +2,28 @@
 # Affiche les textes de /etc/messages, où il y a un fichier par langue.
 #   message                            toutes les alertes, avec des valeurs d'exemple
 #   message ALERTE [mot=valeur…]       une alerte, telle qu'elle sera envoyée
-#   message CODE                       l'explication d'une erreur
 #   message SECTION.NOM [mot=valeur…]  n'importe quel autre texte
+# Parmi les mots, error est une explication, ou son nom dans [errors]. log est le fichier de ce
+# qu'a affiché le programme en cause : {detail} et {code} en sont tirés.
 # La langue est celle de la session si elle est disponible, sinon celle du système, sinon
 # l'anglais. ROOT est le dossier du système à lire, vide pour celui-ci (voir install).
 DIR=$ROOT/etc/messages
 
 if [ $# = 0 ]; then
-	while read -r example; do
-		echo "[${example%% *}]"; "$0" $example; echo
+	while read -r alert error code; do
+		echo "[$alert]"; "$0" "$alert" error="$error" code="$code" version=3.25.2 count=3; echo
 	done <<-'FIN'
 		test
 		ready
-		setup-blocked code=E13
-		threats-late code=E21
-		update-late code=E22 count=2
-		update-blocked code=E11
-		update-undone code=E15
-		update-unsaved code=E41
-		upgrade-late code=E23 count=3
-		upgrade-refused code=E35 version=3.25.2
-		upgrade-undone code=E14 version=3.25.2
+		setup-blocked   lookups-fail       SERVFAIL
+		threats-late    list-download      HTTP 404
+		update-late     packages-download
+		update-blocked  dns-down
+		update-undone   ssh-down
+		update-unsaved  card-full
+		upgrade-late    version-lookup     HTTP 503
+		upgrade-refused bad-signature
+		upgrade-undone  tls-down
 		late
 	FIN
 	exit
@@ -49,21 +50,50 @@ name=$1; shift
 awk '
 function trim(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
 
-# Remplace les mots entre accolades, et retire les lignes où il en manque un
-function fill(s, depth,    lines, n, i, out, line, rest, at, size, value, empty) {
+# Remplace les mots entre accolades. missing dit ensuite si un mot est sans valeur.
+function expand(s, depth,    out, at, size, value, empty) {
+	while (match(s, /[{][A-Za-z0-9_-]+[}]/)) {
+		at = RSTART; size = RLENGTH
+		value = lookup(substr(s, at + 1, size - 2), depth)
+		if (value == "") empty = 1
+		out = out substr(s, 1, at - 1) value
+		s = substr(s, at + size)
+	}
+	missing = empty
+	return out s
+}
+
+# Compose un texte. Un mot sans valeur fait disparaître sa ligne, ou seulement le passage entre
+# crochets où il se trouve.
+function fill(s, depth,    lines, n, i, out, line, rest, at, size, part, empty) {
 	n = split(s, lines, "\n")
 	for (i = 1; i <= n; i++) {
 		rest = trim(lines[i]); line = ""; empty = rest == ""
-		while (match(rest, /[{][A-Za-z0-9_-]+[}]/)) {
+		while (match(rest, /\[[^][]*[{][^][]*\]/)) {
 			at = RSTART; size = RLENGTH
-			value = lookup(substr(rest, at + 1, size - 2), depth)
-			if (value == "") empty = 1
-			line = line substr(rest, 1, at - 1) value
+			line = line expand(substr(rest, 1, at - 1), depth); if (missing) empty = 1
+			part = expand(substr(rest, at + 1, size - 2), depth); if (!missing) line = line part
 			rest = substr(rest, at + size)
 		}
-		if (!empty) out = out (out == "" ? "" : "\n") line rest
+		line = line expand(rest, depth); if (missing) empty = 1
+		if (!empty && line != "") out = out (out == "" ? "" : "\n") line
 	}
 	return out
+}
+
+# Lit la réponse du programme en cause. Le détail est la première ligne qui signale une erreur,
+# sinon la dernière. Le code, HTTP ou OpenSSL, vient de cette ligne et reste vide sans cela.
+function read_log(file,    line, detail) {
+	while ((getline line < file) > 0) {
+		if (line != "") detail = line
+		if (tolower(line) ~ /error|warning/) break
+	}
+	if (given["detail"] == "") given["detail"] = detail
+	if (given["code"] != "") return
+	if (match(detail, /HTTP[^ ]* [45][0-9][0-9]/))
+		given["code"] = "HTTP " substr(detail, RSTART + RLENGTH - 3, 3)
+	else if (match(detail, /error:[0-9A-F]+:/))
+		given["code"] = "OpenSSL " substr(detail, RSTART + 6, RLENGTH - 7)
 }
 
 # Un mot est cherché dans la section du texte, puis dans la partie générale, puis parmi les
@@ -91,6 +121,7 @@ BEGIN {
 		given[substr(ARGV[i], 1, at - 1)] = substr(ARGV[i], at + 1)
 		ARGV[i] = ""
 	}
+	if ("log" in given) read_log(given["log"])
 }
 
 # Seules la partie générale, la section voulue et les erreurs sont retenues, pour aller vite
@@ -101,7 +132,7 @@ skip || /^[ \t\r]*(#|$)/ { next }
 { at = index($0, "="); key = trim(substr($0, 1, at - 1)); text[section, key] = substr($0, at + 1) }
 
 END {
-	if (("errors", given["code"]) in text) given["error"] = fill(text["errors", given["code"]], 0)
+	if (("errors", given["error"]) in text) given["error"] = fill(text["errors", given["error"]], 0)
 	section = ""
 	if (at = index(name, ".")) { section = substr(name, 1, at - 1); name = substr(name, at + 1) }
 	else if ((name, "title") in text) { section = name; name = "layout" }

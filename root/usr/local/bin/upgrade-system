@@ -23,23 +23,23 @@ POSTPONED=/run/upgrade-system.postponed
 
 # Écrit un texte de /etc/messages dans le journal (voir message)
 say() { logger -s -t upgrade-system "$(message "upgrade-system.$@")"; }
-detail() { [ ! -s $LOG ] || say detail detail="$(grep -m 1 -i error $LOG || tail -n 1 $LOG)"; }
 firmware() { echo $((0x$(xxd -p $FIRMWARE/$1))); }
 release_of() { sed 's/^alpine-rpi-\([^ ]*\).*/\1/' $1/.alpine-release; }
 packages() { apk "$@" list -I 2>/dev/null | cut -d' ' -f1 | sort; }
 
-# Souci de code $1, sans doute passager : nouvel essai dans deux jours, alerte au troisième
+# Ces deux fonctions reçoivent le problème sous la forme « error=… log=… » (voir message).
+# S'il est sans doute passager : nouvel essai dans deux jours, alerte au troisième
 postpone() {
-	say postponed code=$1; detail
+	say postponed "$@"
 	echo >> $POSTPONED
-	[ "$(wc -l < $POSTPONED)" -ne 3 ] || alert upgrade-late code=$1 count=3
+	[ "$(wc -l < $POSTPONED)" -ne 3 ] || alert upgrade-late "$@" count=3
 	exit 1
 }
-
-# Souci durable, de code $1 : cette version ne sera plus essayée, sauf avec --force
+# S'il est durable : cette version ne sera plus essayée, sauf avec --force
 give_up() {
-	detail; writing $HERE write_line $CARD/upgrade-failed.txt $version
-	alert upgrade-refused code=$1 version=$version
+	say refused "$@" version=$version
+	writing $HERE write_line $CARD/upgrade-failed.txt $version
+	alert upgrade-refused "$@" version=$version
 	exit 1
 }
 
@@ -76,7 +76,7 @@ overwrite() { echo "$2" | dd of=$1 conv=notrunc 2>/dev/null; }
 
 # Dernière version publiée dans la branche $1 : remplit $image et $version
 latest() {
-	image=$(wget -q -T 20 -O - $URL/$1/releases/aarch64/latest-releases.yaml |
+	image=$(wget -q -T 20 -O - $URL/$1/releases/aarch64/latest-releases.yaml 2> $LOG |
 		sed -n 's/^ *file: \(alpine-rpi-[0-9.]*-aarch64\.tar\.gz\)$/\1/p')
 	version=${image#alpine-rpi-}; version=${version%-aarch64.tar.gz}
 	[ -n "$version" ]
@@ -86,7 +86,7 @@ latest() {
 # correction (3.26.1) ; d'ici là, ou si elle échoue, la branche actuelle continue.
 find_newer() {
 	for branch in latest-stable v${current%.*}; do
-		latest $branch || postpone E23
+		latest $branch || postpone error=version-lookup log=$LOG
 		[ $branch != latest-stable ] || case $version in *.0) continue ;; esac
 		[ "$1" != --force ] || return 0
 		[ "$(apk version -t $version $current)" = '>' ] || continue
@@ -158,34 +158,34 @@ request_trial() {
 upgrade() {
 	current=$(release_of $CARD)
 	find_newer $1 || { say current version=$current; rm -f $POSTPONED; exit 0; }
-	[ -b /dev/$THERE ] || give_up E43
-	[ "$(firmware build-timestamp)" -gt 1669852800 ] || give_up E44
-	issue=$(check-system 9>&-) || postpone ${issue%% *}
+	[ -b /dev/$THERE ] || give_up error=no-partition
+	[ "$(firmware build-timestamp)" -gt 1669852800 ] || give_up error=old-firmware
+	issue=$(check-system 9>&-) || postpone error="$issue"
 	say start version=$version partition=$THERE
 
 	umount $NEW 2>/dev/null
-	mkfs.vfat /dev/$THERE > $LOG 2>&1 && mkdir -p $NEW && mount -t vfat /dev/$THERE $NEW ||
-		give_up E42
+	mkfs.vfat /dev/$THERE > $LOG 2>&1 && mkdir -p $NEW && mount -t vfat /dev/$THERE $NEW 2> $LOG ||
+		give_up error=card-locked log=$LOG
 	from=$URL/v${version%.*}/releases/aarch64/$image
-	wget -q -T 60 -O $TMP/image.asc $from.asc && wget -q -T 60 -O $NEW/image $from ||
-		postpone E24
-	signed $NEW/image $TMP/image.asc || give_up E35
-	tar -xzf $NEW/image -C $NEW 2> $LOG && rm $NEW/image || give_up E41
+	wget -q -T 60 -O $TMP/image.asc $from.asc 2> $LOG && wget -q -T 60 -O $NEW/image $from 2> $LOG ||
+		postpone error=image-download log=$LOG
+	signed $NEW/image $TMP/image.asc || give_up error=bad-signature
+	tar -xzf $NEW/image -C $NEW 2> $LOG && rm $NEW/image || give_up error=card-full log=$LOG
 	[ "$(release_of $NEW)" = $version ] && grep -q '^include usercfg.txt' $NEW/config.txt ||
-		give_up E36
+		give_up error=wrong-content
 
-	copy_settings || give_up E45
-	install_packages --update-cache || postpone E22
+	copy_settings || give_up error=settings-copy
+	install_packages --update-cache || postpone error=packages-download log=$LOG
 	expected=$(packages --root $TMP/root)
 	# Répète sans réseau l'installation faite à chaque démarrage, en relisant la carte
 	sync; echo 3 > /proc/sys/vm/drop_caches
 	install_packages --no-network --initramfs-diskless-boot
-	[ "$(packages --root $TMP/root)" = "$expected" ] || give_up E52
-	settings_accepted || give_up E37
+	[ "$(packages --root $TMP/root)" = "$expected" ] || give_up error=rehearsal-failed
+	settings_accepted || give_up error=settings-refused log=$LOG
 	sync; umount $NEW
 
-	boot_from $HERE $THERE || give_up E41
-	request_trial || postpone E54
+	boot_from $HERE $THERE || give_up error=card-full
+	request_trial || postpone error=trial-refused log=$LOG
 	writing $HERE write_line $CARD/upgrade-trial.txt $version
 	say trial version=$version
 	reboot
@@ -195,22 +195,22 @@ confirm() {
 	if [ "$(firmware tryboot)" = 1 ]; then
 		old=$(cat $CARD/previous-system.txt)
 		issue=$(check-system 90)
-		[ "mmcblk0p$(firmware partition)" = $HERE ] || issue=E55
+		[ "mmcblk0p$(firmware partition)" = $HERE ] || issue=wrong-partition
 		if [ -z "$issue" ] && boot_from $HERE $old; then
 			echo V > /dev/watchdog                          # annule le redémarrage de secours
 			writing $old rm -f /media/$old/upgrade-trial.txt
 			say adopted version=$(release_of $CARD)
 		else
-			code=${issue:-E41} code=${code%% *}             # E41 : boot_from n'a pas pu écrire
-			say failed code=$code
-			writing $old add_line /media/$old/upgrade-trial.txt $code
+			issue=${issue:-card-full}                       # boot_from n'a pas pu écrire
+			say failed error="$issue"
+			writing $old add_line /media/$old/upgrade-trial.txt "$issue"
 			reboot
 		fi
 	elif [ -e $CARD/upgrade-trial.txt ]; then
-		{ read -r version; read -r code; } < $CARD/upgrade-trial.txt
+		{ read -r version; read -r issue; } < $CARD/upgrade-trial.txt
 		writing $HERE write_line $CARD/upgrade-failed.txt $version
 		writing $HERE rm $CARD/upgrade-trial.txt
-		alert upgrade-undone code=${code:-E53} version=$version
+		alert upgrade-undone error="${issue:-no-boot}" version=$version
 	fi
 }
 

@@ -18,7 +18,8 @@ say() { message "$section.$@"; }
 # --- Pour les programmes de LIB ----------------------------------------------------------
 # Leur fonction questions demande les réglages, et send envoie $text. Elle réussit s'il est
 # accepté, sinon elle renvoie 1 si un nouvel essai peut servir, 2 si c'est un refus. La
-# réponse du service reste dans $code, vide s'il est injoignable.
+# réponse du service reste dans $protocol et $code, comme HTTP 403. $code est vide si le service
+# est injoignable.
 
 setting() { sed -n "s/^$1=//p" "${2:-$SETTINGS}"; }
 
@@ -49,7 +50,7 @@ basic() { echo "Authorization: Basic $(printf %s "$(setting user):$(setting pass
 # Envoie $2, du JSON ou un formulaire, à l'adresse $1, avec l'en-tête $3 s'il y en a un. La
 # réponse reste dans $TMP/answer.
 post() {
-	url=$1
+	url=$1 protocol=HTTP
 	case $2 in "{"*) type=json ;; *) type=x-www-form-urlencoded ;; esac
 	type="Content-Type: application/$type"
 	printf %s "$2" > "$TMP/body"; : > "$TMP/answer"
@@ -95,12 +96,12 @@ keep() { mkdir -p "$QUEUE" && printf '%s\n%s\n' "$text" "$(message late)" >> "$Q
 
 send_all() {
 	text=$(message "$@")
-	note "$(printf '%s\n' "$text" | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }')"
+	note "$(printf '%s\n' "$text" | awk '{ printf "%s%s", (NR > 1 ? " - " : ""), $0 }')"
 	for service in $(ls "$SERVICES" 2>/dev/null); do
 		deliver "$service"; result=$?
 		case $result in
-		1) note "$(say unsent${code:+-code} service="$service" code="$code")"; with_card keep "$service" ;;
-		2) note "$(say lost service="$service" code="$code")" ;;
+		1) note "$(say unsent${code:+-code} service="$service" code="$protocol $code")"; with_card keep "$service" ;;
+		2) note "$(say lost service="$service" code="$protocol $code")" ;;
 		esac
 	done
 }
@@ -131,11 +132,11 @@ configure() {
 			! confirm "$(say arrived)" yes || break
 		else
 			case $result$code:$name in
-			2*) say refused code="$code" ;;
+			2*) say refused code="$protocol $code" ;;
 			1:*) say unreachable ;;
 			1429:* | 1402:free-mobile) say too-many ;;
 			1402:*) say no-credit ;;
-			*) say broken code="$code" ;;
+			*) say broken code="$protocol $code" ;;
 			esac
 		fi
 		confirm "$(say retry)" yes && continue

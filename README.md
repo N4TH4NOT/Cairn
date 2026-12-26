@@ -88,10 +88,9 @@ time from the router, or failing that from the Internet, because DNSSEC needs it
 
 ## Alerts
 
-    ↩️ Cairn: upgrade to 3.25.2 cancelled
-    Cause: encrypted DNS is not responding
-    Next: previous version restored
-    Code: E14
+    ↩️ Cairn: upgrade cancelled
+    Version 3.25.2 caused a problem: encrypted DNS is not responding. The previous version is
+    running again.
 
 An alert is sent when something goes wrong, through every service you ticked:
 
@@ -109,19 +108,11 @@ An alert is sent when something goes wrong, through every service you ticked:
 waits on the card and leaves at most fifteen minutes after the service is back. Without any
 service, alerts stay in `/var/log/messages`.
 
+If the network or a program returned an error code, the alert gives it, like `HTTP 404` or
+`SERVFAIL`. The full message of the program is in `/var/log/messages`.
+
 To add a service, you need a program in `/usr/local/lib/alert`, modelled on the others, and its
 texts in `/etc/messages`.
-
-### Error codes
-
-| Codes | Origin | What to do |
-|---|---|---|
-| E11 to E17 | a service no longer works | run `check-system`; if the problem remains, restart |
-| E21 to E24 | download impossible | nothing, unless the alert returns: check the Internet access |
-| E31 to E37 | content received refused | nothing, the current version keeps working |
-| E41, E42 | SD card | replace it if the alert returns |
-| E43 to E45 | upgrade impossible | fix the cause, then `upgrade-system --force` |
-| E51 to E55 | new version rejected | nothing, the previous one is restored |
 
 ## Texts and languages
 
@@ -148,7 +139,7 @@ are installed and tried in memory, then written to the card if `check-system` fi
 Otherwise, the Pi restarts on the previous version.
 
 `check-system` checks the DNS server, the blocking, the Internet access, the encrypted DNS, SSH
-and the clock, and shows the first problem found with its code.
+and the clock, and explains the first problem found.
 
 ## Alpine upgrades
 
@@ -160,6 +151,7 @@ by itself.
 
     upgrade-system           # look for a new version and install it now
     upgrade-system --back    # return to the previous version, with its settings of that time
+    upgrade-system --force   # try again a version that failed
 
 The boot firmware of the Pi must date from December 2022 or later. Raspberry Pi Imager can update
 it.

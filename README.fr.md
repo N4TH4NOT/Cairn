@@ -88,10 +88,9 @@ active la prise réseau avant tout le reste, et Unbound se charge pendant qu'ell
 
 ## Alertes
 
-    ↩️ Cairn : mise à niveau 3.25.2 annulée
-    Cause : le DNS chiffré ne répond pas
-    Suite : version précédente rétablie
-    Code : E14
+    ↩️ Cairn : mise à niveau annulée
+    La version 3.25.2 a posé un problème : le DNS chiffré ne répond pas. La version
+    précédente est de nouveau en service.
 
 Une alerte part quand quelque chose ne va pas, par tous les services cochés :
 
@@ -109,19 +108,11 @@ Une alerte part quand quelque chose ne va pas, par tous les services cochés :
 l'alerte attend sur la carte et repart au plus tard un quart d'heure après son retour. Sans
 aucun service, les alertes restent dans `/var/log/messages`.
 
+Si le réseau ou un programme a rendu un code d'erreur, l'alerte le donne, comme `HTTP 404` ou
+`SERVFAIL`. Le message complet du programme est dans `/var/log/messages`.
+
 Pour ajouter un service, il faut un programme dans `/usr/local/lib/alert`, sur le modèle des
 autres, et ses textes dans `/etc/messages`.
-
-### Codes d'erreur
-
-| Codes | Origine | À faire |
-|---|---|---|
-| E11 à E17 | un service ne fonctionne plus | lancer `check-system` ; si le problème reste, redémarrer |
-| E21 à E24 | téléchargement impossible | rien, sauf si l'alerte revient : vérifier l'accès à Internet |
-| E31 à E37 | contenu reçu refusé | rien, la version en place continue de servir |
-| E41, E42 | carte SD | la remplacer si l'alerte revient |
-| E43 à E45 | mise à niveau impossible | corriger la cause, puis `upgrade-system --force` |
-| E51 à E55 | nouvelle version écartée | rien, la précédente est rétablie |
 
 ## Textes et langues
 
@@ -146,7 +137,7 @@ paquets sont installés et essayés en mémoire, puis écrits sur la carte si `c
 trouve aucun problème. Sinon, le Pi redémarre sur la version précédente.
 
 `check-system` contrôle le DNS, le blocage, l'accès à Internet, le DNS chiffré, SSH et
-l'heure, et affiche le premier problème trouvé avec son code.
+l'heure, et explique le premier problème trouvé.
 
 ## Mises à niveau d'Alpine
 
@@ -158,6 +149,7 @@ seule fois, à l'essai. Elle est adoptée si `check-system` ne trouve aucun prob
 
     upgrade-system           # chercher et installer une nouvelle version maintenant
     upgrade-system --back    # revenir à la version précédente, avec ses réglages d'alors
+    upgrade-system --force   # réessayer une version qui a échoué
 
 Le programme de démarrage du Pi doit dater de décembre 2022 ou plus tard. Raspberry Pi
 Imager sait le mettre à jour.
