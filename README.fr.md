@@ -46,14 +46,14 @@ emplacement sur le Pi ; les mots `@…@` y sont remplacés par les réponses.
 
 ## DNS
 
-Unbound interroge lui-même les serveurs racine d'Internet, sans résolveur tiers.
+Unbound cherche lui-même chaque adresse à partir de la racine d'Internet, sans résolveur tiers.
 
 | Fichier de `/etc/unbound` | Rôle |
 |---|---|
 | `homelab.conf` | noms du réseau local, dans le domaine choisi |
 | `custom.conf` | domaines à bloquer ou à autoriser soi-même |
 | `access.conf` | réseaux servis ; un VPN ou un préfixe IPv6 s'ajoutent ici |
-| `unbound.conf.d/mydns.conf` | cache et sécurité |
+| `unbound.conf.d/mydns.conf` | cache, vitesse et sécurité |
 
 Les noms de `homelab.conf` passent avant ceux d'Internet. Le domaine choisi peut donc aussi
 exister sur Internet : ses autres noms y restent cherchés.
@@ -64,6 +64,11 @@ Pour appliquer un changement sans coupure, puis le garder :
 
 `lbu commit` refuse une configuration que le DNS ne saurait pas relire. Le service
 s'appelle `mydns` et redémarre tout seul s'il s'arrête.
+
+Une adresse déjà connue est donnée en moins d'une milliseconde. Si elle a expiré depuis moins
+d'un jour, elle est donnée quand même, puis renouvelée aussitôt. Pour trouver plus vite les
+autres, Unbound garde une copie vérifiée de la zone racine et préfère les serveurs les plus
+rapides.
 
 Ce DNS n'est pas fait pour être ouvert à tout Internet. Hors de chez soi, passer par un VPN.
 

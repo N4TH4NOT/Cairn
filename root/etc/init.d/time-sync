@@ -6,10 +6,12 @@ depend() {
 	before chronyd
 }
 
+# Tout ce qui a échoué sans réseau ou sans l'heure exacte est à refaire
 forget_failures() {
 	unbound-control flush_bogus
 	unbound-control flush_negative
 	unbound-control flush_infra all
+	unbound-control auth_zone_transfer .
 }
 
 start() {

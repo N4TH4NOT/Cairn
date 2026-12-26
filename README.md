@@ -47,14 +47,15 @@ the card is written. The installed files are in `root/`, each at its place on th
 
 ## DNS
 
-Unbound queries the root servers of the Internet itself, without any third-party resolver.
+Unbound looks up every address itself, from the root of the Internet, without any third-party
+resolver.
 
 | File in `/etc/unbound` | Role |
 |---|---|
 | `homelab.conf` | names of the local network, in the chosen domain |
 | `custom.conf` | domains to block or to allow yourself |
 | `access.conf` | networks served; add a VPN or an IPv6 prefix here |
-| `unbound.conf.d/mydns.conf` | cache and security |
+| `unbound.conf.d/mydns.conf` | cache, speed and security |
 
 The names in `homelab.conf` come before those of the Internet. The chosen domain can therefore
 also exist on the Internet: its other names are still looked up there.
@@ -65,6 +66,10 @@ To apply a change without interruption, then keep it:
 
 `lbu commit` refuses a configuration that the DNS server could not read again. The service is
 called `mydns` and restarts by itself if it stops.
+
+An address that is already known is given in less than a millisecond. If it expired less than a
+day ago, it is still given, then renewed right away. To find the others faster, Unbound keeps a
+verified copy of the root zone and prefers the fastest servers.
 
 This DNS server is not meant to be open to the whole Internet. Away from home, use a VPN.
 
