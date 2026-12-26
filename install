@@ -1,0 +1,50 @@
+#!/bin/sh
+# Prépare une carte SD où l'image d'Alpine pour Raspberry Pi vient d'être écrite.
+#   ./install CARTE
+CARD=$1
+HERE=$(dirname "$0")
+
+stop() { echo "$1" >&2; exit 1; }
+
+# Pose la question $1. Entrée seule donne la réponse proposée, $2.
+ask() { printf '%s [%s] : ' "$1" "$2" >&2; read -r answer; echo "${answer:-$2}"; }
+
+ipv4() {
+	n='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+	echo "$1" | grep -qxE "$n(\.$n){3}" || stop "Adresse incorrecte : $1"
+}
+
+[ -d "$CARD/apks/aarch64" ] && [ -e "$CARD/config.txt" ] ||
+	stop "Utilisation : ./install CARTE. CARTE est le dossier d'une carte où l'image d'Alpine vient d'être écrite."
+keys=$(cat ~/.ssh/id_*.pub 2>/dev/null) || stop "Aucune clé SSH sur cet ordinateur. Pour en créer une : ssh-keygen"
+branch=$(sed -n 's/^alpine-rpi-\([0-9]*\.[0-9]*\)\..*/\1/p' "$CARD/.alpine-release")
+[ -n "$branch" ] || stop "Version d'Alpine illisible sur la carte."
+
+T=$(mktemp -d) || exit 1
+trap 'rm -rf "$T"' EXIT
+
+router=$(ip route 2>/dev/null | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)
+router=$(ask "Adresse de la box" "$router")
+ipv4 "$router"
+address=$(ask "Adresse fixe du DNS, libre et hors de la plage DHCP de la box" "${router%.*}.53/24")
+case $address in */*) prefix=${address#*/} ;; *) prefix=24 ;; esac
+address=${address%/*}
+ipv4 "$address"
+[ "$prefix" != 24 ] || [ "${address%.*}" = "${router%.*}" ] || stop "La box et le DNS ne sont pas dans le même réseau."
+
+# Les mêmes droits que sur le Pi, quels que soient ceux du dépôt
+cp -R "$HERE/root/." "$T" && chmod -R u=rwX,go=rX "$T" || exit 1
+grep -rl '@[A-Z]*@' "$T" | xargs sed -i "s/@ADDRESS@/$address/; s/@PREFIX@/$prefix/; s/@ROUTER@/$router/"
+
+# Ce qui dépend de la carte, de la version d'Alpine et de cet ordinateur
+mkdir -p "$CARD/cache" "$T/etc/lbu" "$T/root/.ssh"
+echo LBU_MEDIA=mmcblk0p1 > "$T/etc/lbu/lbu.conf"
+printf '%s\n' /media/mmcblk0p1/apks "https://dl-cdn.alpinelinux.org/alpine/v$branch/main" > "$T/etc/apk/repositories"
+ln -sfn /media/mmcblk0p1/cache "$T/etc/apk/cache"
+echo "$keys" >> "$T/root/.ssh/authorized_keys"
+sort -u -o "$T/root/.ssh/authorized_keys" "$T/root/.ssh/authorized_keys"
+chmod -R go= "$T/root"
+
+tar -C "$T" --owner=0 --group=0 -czf "$CARD/$(cat "$T/etc/hostname").apkovl.tar.gz" $(ls "$T") && sync ||
+	stop "La carte est pleine ou protégée en écriture."
+echo "Carte prête. Une fois dans le Pi, il répondra à l'adresse $(sed -n 's/^[[:space:]]*address \([0-9.]*\).*/\1/p' "$T/etc/network/interfaces")."
