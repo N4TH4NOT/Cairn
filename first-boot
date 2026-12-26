@@ -14,6 +14,7 @@ finish() {
 	until apk add --quiet --update-cache $(cat /etc/apk/world); do sleep 10; done
 	cp /run/resolv.conf /etc/resolv.conf
 
+	# Au démarrage, le service télécharge aussi la liste de menaces
 	rc-service mydns restart
 
 	rm /etc/local.d/first-boot.start /etc/runlevels/default/local

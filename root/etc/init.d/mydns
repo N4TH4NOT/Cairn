@@ -1,9 +1,12 @@
 #!/sbin/openrc-run
 description="DNS maison (Unbound), chargé pendant que le réseau s'établit"
 
+LIST=/var/lib/unbound/threats.conf
+. /etc/lbu/lbu.conf
+COPY=/media/$LBU_MEDIA/threats.conf.gz
+
 supervisor=supervise-daemon
-command=/usr/sbin/unbound
-command_args=-d
+command=/etc/unbound/start
 pidfile=/run/mydns.pid
 # Toute la maison dépend de ce DNS : il est relancé autant de fois qu'il le faut
 respawn_delay=1
@@ -22,5 +25,17 @@ start_pre() {
 	# Les sauvegardes de la carte SD contiennent des secrets (mot de passe, clés
 	# SSH) et son format FAT ignore les permissions : seul root peut y accéder.
 	chmod 700 /media
+	checkpath -d -m 0755 /var/lib/unbound
+	rm -f /run/mydns.starting
+	# gunzip contrôle l'intégrité de la copie. Le fichier doit toujours exister.
+	if [ ! -e "$LIST" ]; then
+		if gunzip -c "$COPY" > "$LIST.new" 2>/dev/null; then
+			mv "$LIST.new" "$LIST"
+		else
+			rm -f "$LIST.new"
+			: > "$LIST"
+			ewarn "copie de la liste illisible : elle va être retéléchargée"
+		fi
+	fi
 	return 0
 }

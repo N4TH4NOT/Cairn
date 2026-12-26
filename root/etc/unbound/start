@@ -1,0 +1,35 @@
+#!/bin/sh
+# Lancé par le service mydns à chaque démarrage ou relance d'Unbound.
+# Rien n'est vérifié d'avance, pour aller vite : on ne cherche une erreur que si
+# l'essai précédent a échoué, c'est-à-dire si le fichier MARKER existe encore.
+CONF=/etc/unbound/unbound.conf
+export LIST=/var/lib/unbound/threats.conf
+export MARKER=/run/mydns.starting
+
+say() { logger -t mydns -p daemon.err "$1"; }
+
+if [ -e "$MARKER" ]; then
+	printf 'server:\n\tinclude: "%s"\n' "$LIST" > "$MARKER"
+	if ! unbound-checkconf "$MARKER" >/dev/null 2>&1; then
+		say "liste de menaces abîmée : démarrage sans elle, elle va être retéléchargée"
+		: > "$LIST"
+	fi
+	error=$(unbound-checkconf "$CONF" 2>&1) || say "configuration refusée, le DNS ne démarre pas : $error"
+fi
+: > "$MARKER"
+
+# Les deux attentes ci-dessous tournent à côté d'Unbound ; flock évite les doublons
+# quand il est relancé plusieurs fois de suite.
+
+# Démarrage réussi dès qu'Unbound répond (abandon après une minute)
+(flock -n /run/mydns.watch sh -c '
+	n=0
+	until unbound-control status; do [ $n -lt 120 ] || exit; sleep 0.5; n=$((n + 1)); done
+	rm -f "$MARKER"' >/dev/null 2>&1 &)
+
+# Liste absente : téléchargée dès que le Pi est à l'heure, avec un essai par minute
+[ -s "$LIST" ] || (flock -n /run/mydns.download sh -c '
+	until chronyc waitsync 1; do sleep 1; done
+	until [ -s "$LIST" ] || /etc/periodic/daily/update-threats; do sleep 60; done' >/dev/null 2>&1 &)
+
+exec /usr/sbin/unbound -d -c "$CONF"

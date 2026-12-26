@@ -34,7 +34,7 @@ Unbound interroge lui-même les serveurs racine d'Internet, sans résolveur tier
 | Fichier de `/etc/unbound` | Rôle |
 |---|---|
 | `homelab.conf` | noms du réseau local, en `.home.arpa` |
-| `custom.conf` | domaines à bloquer soi-même |
+| `custom.conf` | domaines à bloquer ou à autoriser soi-même |
 | `access.conf` | réseaux servis ; un VPN ou un préfixe IPv6 s'ajoutent ici |
 | `unbound.conf.d/mydns.conf` | cache et sécurité |
 
@@ -46,3 +46,11 @@ Pour appliquer un changement sans coupure, puis le garder :
 s'appelle `mydns` et redémarre tout seul s'il s'arrête.
 
 Ce DNS n'est pas fait pour être ouvert à tout Internet. Hors de chez soi, passer par un VPN.
+
+## Blocage des domaines malveillants
+
+Environ 270 000 domaines, tirés des *Threat Intelligence Feeds* de
+[HaGeZi](https://github.com/hagezi/dns-blocklists). Les publicités ne sont pas visées.
+`update-threats` met la liste à jour chaque jour, la contrôle et la charge sans coupure ;
+une copie sur la carte sert au démarrage. Un domaine bloqué à tort s'autorise dans
+`custom.conf`.
