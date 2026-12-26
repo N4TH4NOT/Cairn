@@ -54,3 +54,8 @@ Environ 270 000 domaines, tirés des *Threat Intelligence Feeds* de
 `update-threats` met la liste à jour chaque jour, la contrôle et la charge sans coupure ;
 une copie sur la carte sert au démarrage. Un domaine bloqué à tort s'autorise dans
 `custom.conf`.
+
+## DNS chiffré
+
+DNS sur TLS, port 853, pour les mêmes réseaux. Android l'utilise tout seul avec « DNS
+privé : Automatique ». Le certificat, auto-signé, est créé à l'installation.

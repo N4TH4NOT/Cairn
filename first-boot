@@ -2,6 +2,7 @@
 # Premier démarrage d'une carte préparée par install : télécharge ce qui manque, puis
 # s'efface. Si le courant est coupé avant la fin, tout recommence au démarrage suivant.
 # Pour suivre : grep first-boot /var/log/messages
+KEY=/etc/unbound/dot.key
 
 finish() {
 	# Le DNS de la box dépanne en attendant le nôtre
@@ -13,6 +14,16 @@ finish() {
 	# Paquets absents de l'image d'Alpine
 	until apk add --quiet --update-cache $(cat /etc/apk/world); do sleep 10; done
 	cp /run/resolv.conf /etc/resolv.conf
+
+	# Certificat du DNS chiffré : propre à chaque installation, valable 20 ans
+	if [ ! -s $KEY ]; then
+		name=$(hostname).home.arpa
+		address=$(ip -4 -o address show eth0 | sed -n 's/.* inet \([0-9.]*\).*/\1/p' | head -n 1)
+		openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 7300 \
+			-subj "/CN=$name" -addext "subjectAltName=DNS:$name,IP:$address" \
+			-keyout $KEY -out ${KEY%key}pem 2> /dev/null
+	fi
+	chown root:unbound $KEY && chmod 640 $KEY
 
 	# Au démarrage, le service télécharge aussi la liste de menaces
 	rc-service mydns restart
