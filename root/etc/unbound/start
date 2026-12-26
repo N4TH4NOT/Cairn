@@ -6,15 +6,16 @@ CONF=/etc/unbound/unbound.conf
 export LIST=/var/lib/unbound/threats.conf
 export MARKER=/run/mydns.starting
 
-say() { logger -t mydns -p daemon.err "$1"; }
+# Écrit un texte de /etc/messages dans le journal (voir message)
+say() { logger -t mydns -p daemon.err "$(/usr/local/bin/message "mydns.$@")"; }
 
 if [ -e "$MARKER" ]; then
 	printf 'server:\n\tinclude: "%s"\n' "$LIST" > "$MARKER"
 	if ! unbound-checkconf "$MARKER" >/dev/null 2>&1; then
-		say "liste de menaces abîmée : démarrage sans elle, elle va être retéléchargée"
+		say bad-list
 		: > "$LIST"
 	fi
-	error=$(unbound-checkconf "$CONF" 2>&1) || say "configuration refusée, le DNS ne démarre pas : $error"
+	error=$(unbound-checkconf "$CONF" 2>&1) || say bad-config detail="$error"
 fi
 : > "$MARKER"
 

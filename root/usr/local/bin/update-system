@@ -12,7 +12,8 @@ TMP=/run/update-system
 LOG=$TMP/log
 FAILED=/run/update-system.failed
 
-say() { logger -s -t update-system "$1"; }
+# Écrit un texte de /etc/messages dans le journal (voir message)
+say() { logger -s -t update-system "$(message "update-system.$@")"; }
 
 # apk avec un cache en mémoire
 apk_ram() { apk --cache-dir $TMP/cache "$@" > $LOG 2>&1; }
@@ -29,7 +30,7 @@ packages() { apk "$@" list -I 2>/dev/null | cut -d' ' -f1 | sort; }
 healthy() { code=$(check-system 9>&-) || { code=${code%% *}; return 1; }; }
 
 rollback() {
-	say "mise à jour annulée, paquets : $updated"
+	say cancelled packages="$updated"
 	alert update-undone code=$1
 	reboot
 	exit 1
@@ -73,7 +74,7 @@ save_to_card() {
 }
 
 exec 9> /run/update-system.lock
-flock -n 9 || { say "mise à jour déjà en cours"; exit 1; }
+flock -n 9 || { say busy; exit 1; }
 trap 'rm -rf "${TMP:?}"' EXIT
 rm -rf "${TMP:?}"; mkdir $TMP; cp -r $CACHE $TMP/cache
 
@@ -82,7 +83,7 @@ boots_same $TMP/cache && outdated=no || outdated=yes
 n=1
 until apk_ram update && apk_ram cache download --upgrade && apk_ram upgrade --simulate; do
 	if [ $n -lt 5 ]; then n=$((n + 1)); sleep 60; continue; fi
-	error=$(grep -m 1 -E '^(ERROR|WARNING)' $LOG || tail -n 1 $LOG); say "téléchargement impossible : $error"
+	say offline detail="$(grep -m 1 -E '^(ERROR|WARNING)' $LOG || tail -n 1 $LOG)"
 	[ ! -e $FAILED ] || alert update-late code=E22 count=2
 	: > $FAILED
 	exit 1
@@ -97,17 +98,17 @@ if [ -n "$updated" ]; then
 	apk_ram --no-network upgrade && [ -z "$(pending)" ] || rollback E51
 	restart_changed
 	healthy || rollback $code
-	say "mis à jour : $updated"
+	say installed packages="$updated"
 	outdated=yes
 fi
 
 # 3. Met la carte à jour, si elle ne redonne pas déjà ce système au démarrage
-[ $outdated = yes ] || { say "tout est à jour"; exit 0; }
+[ $outdated = yes ] || { say current; exit 0; }
 apk_ram --no-network cache clean
 if boots_same $TMP/cache; then
 	mount -o remount,rw $CARD && save_to_card && saved=yes || saved=no
 	sync; mount -o remount,ro $CARD
-	[ $saved = no ] || { say "carte à jour"; exit 0; }
+	[ $saved = no ] || { say saved; exit 0; }
 	code=E41
 else
 	code=E52

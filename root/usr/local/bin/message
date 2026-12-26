@@ -1,10 +1,12 @@
 #!/bin/sh
-# Affiche une alerte telle qu'elle sera envoyée, d'après /etc/alert/messages.conf.
-#   message                     toutes les alertes, avec des valeurs d'exemple
-#   message NOM [mot=valeur…]   une seule
-#   message CODE                l'explication d'une erreur
-# ROOT est le dossier du système à lire, vide pour celui-ci (voir install).
-CONF=$ROOT/etc/alert/messages.conf
+# Affiche les textes de /etc/messages, où il y a un fichier par langue.
+#   message                            toutes les alertes, avec des valeurs d'exemple
+#   message ALERTE [mot=valeur…]       une alerte, telle qu'elle sera envoyée
+#   message CODE                       l'explication d'une erreur
+#   message SECTION.NOM [mot=valeur…]  n'importe quel autre texte
+# La langue est celle de la session si elle est disponible, sinon celle du système, sinon
+# l'anglais. ROOT est le dossier du système à lire, vide pour celui-ci (voir install).
+DIR=$ROOT/etc/messages
 
 if [ $# = 0 ]; then
 	while read -r example; do
@@ -26,7 +28,24 @@ if [ $# = 0 ]; then
 	exit
 fi
 
-alert=$1; shift
+# fr_CA.UTF-8 est cherché dans fr_CA.conf, puis dans fr.conf
+session=${LC_ALL:-${LC_MESSAGES:-$LANG}}
+[ ! -e "$ROOT/etc/locale.conf" ] || . "$ROOT/etc/locale.conf"
+for wanted in "$session" "$LANG" en; do
+	for language in "${wanted%%[.@]*}" "${wanted%%[_.@]*}"; do
+		file=$DIR/$language.conf
+		[ ! -e "$file" ] || break 2
+	done
+done
+[ -e "$DIR/en.conf" ] && english=$DIR/en.conf || english=/dev/null
+[ -e "$file" ] || file=/dev/null
+
+read -r host < "$ROOT/etc/hostname"
+while read -r word value; do [ "$word" != search ] || domain=$value; done < "$ROOT/etc/resolv.conf"
+name=$1; shift
+
+# Ce qui manque dans une langue est pris dans en.conf, lu en premier. Si même lui est abîmé,
+# les mots reçus sont affichés tels quels : une alerte n'est jamais vide.
 awk '
 function trim(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
 
@@ -34,7 +53,7 @@ function trim(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
 function fill(s, depth,    lines, n, i, out, line, rest, at, size, value, empty) {
 	n = split(s, lines, "\n")
 	for (i = 1; i <= n; i++) {
-		rest = lines[i]; line = ""; empty = 0
+		rest = trim(lines[i]); line = ""; empty = rest == ""
 		while (match(rest, /[{][A-Za-z0-9_-]+[}]/)) {
 			at = RSTART; size = RLENGTH
 			value = lookup(substr(rest, at + 1, size - 2), depth)
@@ -47,38 +66,48 @@ function fill(s, depth,    lines, n, i, out, line, rest, at, size, value, empty)
 	return out
 }
 
-# Cherche un mot : valeur donnée par le système, puis entrée propre à cette alerte, entrée
-# générale ou erreur. Un mot inconnu partout est laissé tel quel, pour que la faute se voie.
-function lookup(word, depth,    places, i) {
+# Un mot est cherché dans la section du texte, puis dans la partie générale, puis parmi les
+# erreurs
+function place(word) {
+	if ((section, word) in text) return section
+	return ("", word) in text ? "" : "errors"
+}
+
+# Une valeur donnée par le système passe avant les textes. Un mot inconnu partout est laissé
+# tel quel, pour que la faute se voie.
+function lookup(word, depth) {
 	if (word in given) return given[word]
-	split(alert "||errors", places, "|")
-	for (i = 1; i <= 3 && depth < 9; i++)
-		if ((places[i], word) in text) return fill(text[places[i], word], depth + 1)
-	return word in keys ? "" : "{" word "}"
+	if (depth < 9 && (place(word), word) in text) return fill(text[place(word), word], depth + 1)
+	return "{" word "}"
 }
 
 BEGIN {
-	alert = ARGV[2]
-	split("code error version count host domain date time", known, " ")
+	split("code error version count detail host domain day month year time", known, " ")
 	for (i in known) given[known[i]] = ""
-	for (i = 3; i < ARGC; i++) {
+	name = ARGV[3]; ARGV[3] = ""
+	at = index(name, "."); wanted = at ? substr(name, 1, at - 1) : name
+	for (i = 4; i < ARGC; i++) {
 		at = index(ARGV[i], "=")
 		given[substr(ARGV[i], 1, at - 1)] = substr(ARGV[i], at + 1)
 		ARGV[i] = ""
 	}
-	ARGV[2] = ""
 }
 
-/^[ \t\r]*(#|$)/ { next }
-/^\[/ { section = trim($0); gsub(/[][]/, "", section); next }
-/^[ \t]/ { text[section, key] = text[section, key] (text[section, key] == "" ? "" : "\n") trim($0); next }
-{ at = index($0, "="); key = trim(substr($0, 1, at - 1)); keys[key]; text[section, key] = trim(substr($0, at + 1)) }
+# Seules la partie générale, la section voulue et les erreurs sont retenues, pour aller vite
+FNR == 1 { section = key = ""; skip = 0 }
+/^\[/ { section = trim($0); gsub(/[][]/, "", section); skip = section != wanted && section != "errors"; next }
+skip || /^[ \t\r]*(#|$)/ { next }
+/^[ \t]/ { text[section, key] = text[section, key] "\n" $0; next }
+{ at = index($0, "="); key = trim(substr($0, 1, at - 1)); text[section, key] = substr($0, at + 1) }
 
 END {
 	if (("errors", given["code"]) in text) given["error"] = fill(text["errors", given["code"]], 0)
-	if (("errors", alert) in text) print fill(text["errors", alert], 0)
-	else if (("", alert) in text) print fill(text["", alert], 0)
-	else if ((alert, "title") in text) print lookup("layout", 0)
-	else { print "Alerte inconnue : " alert > "/dev/stderr"; exit 1 }
-}' "$CONF" "$alert" "host=$(cat "$ROOT/etc/hostname")" "domain=$(sed -n 's/^search //p' "$ROOT/etc/resolv.conf")" \
-	"date=$(date +%d/%m)" "time=$(date +%H:%M)" "$@"
+	section = ""
+	if (at = index(name, ".")) { section = substr(name, 1, at - 1); name = substr(name, at + 1) }
+	else if ((name, "title") in text) { section = name; name = "layout" }
+	if ((place(name), name) in text) result = fill(text[place(name), name], 1)
+	else result = given[name]
+	if (result == "") exit 1
+	print result
+}' "$english" "$file" "$name" "language=$language" "host=$host" "domain=$domain" \
+	$(date '+day=%d month=%m year=%Y time=%H:%M') "$@" || { printf '%s\n' "$name $*"; exit 1; }

@@ -1,11 +1,8 @@
-label='ntfy'
-about="application Android et iPhone, sans compte"
-
 questions() {
-	echo "Dans l'application ntfy, s'abonner au même sujet. Son nom sert de mot de passe."
-	field server 'Serveur' https://ntfy.sh is_url
-	field topic 'Sujet' "mydns-$(od -An -v -tx1 -N6 /dev/urandom | tr -d ' \n')" is_filled
-	secret token "Jeton d'accès, si le serveur en exige un"
+	say help
+	field server https://ntfy.sh is_url
+	field topic "mydns-$(od -An -v -tx1 -N6 /dev/urandom | tr -d ' \n')" is_filled
+	secret token
 }
 
 # La première ligne devient le titre de la notification

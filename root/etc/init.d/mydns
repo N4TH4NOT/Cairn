@@ -1,5 +1,5 @@
 #!/sbin/openrc-run
-description="DNS maison (Unbound), chargé pendant que le réseau s'établit"
+# DNS maison (Unbound), chargé pendant que le réseau s'établit
 
 LIST=/var/lib/unbound/threats.conf
 . /etc/lbu/lbu.conf
@@ -34,7 +34,7 @@ start_pre() {
 		else
 			rm -f "$LIST.new"
 			: > "$LIST"
-			ewarn "copie de la liste illisible : elle va être retéléchargée"
+			ewarn "$(/usr/local/bin/message mydns.bad-copy)"
 		fi
 	fi
 	return 0

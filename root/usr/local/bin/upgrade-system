@@ -21,15 +21,16 @@ TMP=/var/cache/upgrade-system
 LOG=$TMP/log
 POSTPONED=/run/upgrade-system.postponed
 
-say() { logger -s -t upgrade-system "$1"; }
-detail() { [ ! -s $LOG ] || say "détail : $(grep -m 1 -i error $LOG || tail -n 1 $LOG)"; }
+# Écrit un texte de /etc/messages dans le journal (voir message)
+say() { logger -s -t upgrade-system "$(message "upgrade-system.$@")"; }
+detail() { [ ! -s $LOG ] || say detail detail="$(grep -m 1 -i error $LOG || tail -n 1 $LOG)"; }
 firmware() { echo $((0x$(xxd -p $FIRMWARE/$1))); }
 release_of() { sed 's/^alpine-rpi-\([^ ]*\).*/\1/' $1/.alpine-release; }
 packages() { apk "$@" list -I 2>/dev/null | cut -d' ' -f1 | sort; }
 
 # Souci de code $1, sans doute passager : nouvel essai dans deux jours, alerte au troisième
 postpone() {
-	say "mise à niveau reportée : $1 $(message $1)"; detail
+	say postponed code=$1; detail
 	echo >> $POSTPONED
 	[ "$(wc -l < $POSTPONED)" -ne 3 ] || alert upgrade-late code=$1 count=3
 	exit 1
@@ -156,11 +157,11 @@ request_trial() {
 
 upgrade() {
 	current=$(release_of $CARD)
-	find_newer $1 || { say "Alpine $current : pas de nouvelle version à installer"; rm -f $POSTPONED; exit 0; }
+	find_newer $1 || { say current version=$current; rm -f $POSTPONED; exit 0; }
 	[ -b /dev/$THERE ] || give_up E43
 	[ "$(firmware build-timestamp)" -gt 1669852800 ] || give_up E44
 	issue=$(check-system 9>&-) || postpone ${issue%% *}
-	say "installation d'Alpine $version sur $THERE"
+	say start version=$version partition=$THERE
 
 	umount $NEW 2>/dev/null
 	mkfs.vfat /dev/$THERE > $LOG 2>&1 && mkdir -p $NEW && mount -t vfat /dev/$THERE $NEW ||
@@ -186,7 +187,7 @@ upgrade() {
 	boot_from $HERE $THERE || give_up E41
 	request_trial || postpone E54
 	writing $HERE write_line $CARD/upgrade-trial.txt $version
-	say "essai d'Alpine $version : redémarrage"
+	say trial version=$version
 	reboot
 }
 
@@ -198,10 +199,11 @@ confirm() {
 		if [ -z "$issue" ] && boot_from $HERE $old; then
 			echo V > /dev/watchdog                          # annule le redémarrage de secours
 			writing $old rm -f /media/$old/upgrade-trial.txt
-			say "Alpine $(release_of $CARD) est adopté"
+			say adopted version=$(release_of $CARD)
 		else
-			say "essai manqué, $issue"
-			writing $old add_line /media/$old/upgrade-trial.txt ${issue%% *}
+			code=${issue:-E41} code=${code%% *}             # E41 : boot_from n'a pas pu écrire
+			say failed code=$code
+			writing $old add_line /media/$old/upgrade-trial.txt $code
 			reboot
 		fi
 	elif [ -e $CARD/upgrade-trial.txt ]; then
@@ -214,15 +216,15 @@ confirm() {
 
 back() {
 	old=$(cat $CARD/previous-system.txt 2>/dev/null)
-	[ -n "$old" ] && attach $old && [ -e /media/$old/.alpine-release ] || { echo "Aucune version précédente sur la carte."; exit 1; }
+	[ -n "$old" ] && attach $old && [ -e /media/$old/.alpine-release ] || { message upgrade-system.no-back; exit 1; }
 	# Sans cette ligne, la version quittée serait réinstallée dans deux jours
 	writing $old write_line /media/$old/upgrade-failed.txt $(release_of $CARD)
-	boot_from $old $HERE && say "retour à Alpine $(release_of /media/$old) : redémarrage" && reboot
+	boot_from $old $HERE && say back version=$(release_of /media/$old) && reboot
 }
 
 [ "$1" != --confirm ] || { confirm; exit; }
 exec 9> /run/update-system.lock
-flock -n 9 || { say "mise à jour déjà en cours"; exit 1; }
+flock -n 9 || { say busy; exit 1; }
 [ "$1" != --back ] || { back; exit; }
 SETTINGS=$(hostname).apkovl.tar.gz
 trap 'umount $NEW 2>/dev/null; rm -rf "${TMP:?}"' EXIT

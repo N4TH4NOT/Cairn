@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prévient par les services choisis : SMS, e-mail, ntfy… Chacun a son programme dans LIB et,
 # s'il est actif, ses réglages dans SERVICES. Ils contiennent des secrets.
-#   alert NOM [mot=valeur…]   envoie une alerte de messages.conf (voir message)
+#   alert NOM [mot=valeur…]   envoie une alerte de /etc/messages (voir message)
 #   alert                     renvoie ce qui n'est pas parti (cron, tous les quarts d'heure)
 #   alert --setup             choisit les services, puis les essaie
 #   alert --list              affiche les services actifs
@@ -11,6 +11,9 @@ SERVICES=$ROOT/etc/alert/services
 
 note() { logger -t alert -p daemon.warn "$1"; }
 message() { "$ROOT/usr/local/bin/message" "$@"; }
+# Affiche un texte de cette section de /etc/messages : celle d'un service pendant ses questions
+section=alert
+say() { message "$section.$@"; }
 
 # --- Pour les programmes de LIB ----------------------------------------------------------
 # Leur fonction questions demande les réglages, et send envoie $text. Elle réussit s'il est
@@ -19,17 +22,19 @@ message() { "$ROOT/usr/local/bin/message" "$@"; }
 
 setting() { sed -n "s/^$1=//p" "${2:-$SETTINGS}"; }
 
-# Demande le réglage $1 par la question $2, avec la réponse proposée $3 et le contrôle $4.
-# Si le service a déjà été réglé, c'est la réponse d'avant qui est proposée.
+# Demande le réglage $1, avec la réponse proposée $2 et le contrôle $3. Si le service a déjà
+# été réglé, c'est la réponse d'avant qui est proposée.
 field() {
 	before=$(setting "$1" "$TMP/before")
-	ask "$2" "${before:-$3}" "$4"
+	ask "$(say "$1")" "${before:-$2}" "$3"
 	printf '%s=%s\n' "$1" "$answer" >> "$SETTINGS"
 }
 # De même pour un secret, sans rien afficher
 secret() {
 	before=$(setting "$1" "$TMP/before")
-	ask_secret "$2${before:+, Entrée pour garder l'ancien}"
+	question=$(say "$1")
+	[ -z "$before" ] || question=$(say unchanged question="$question")
+	ask_secret "$question"
 	printf '%s=%s\n' "$1" "${answer:-$before}" >> "$SETTINGS"
 }
 
@@ -89,14 +94,13 @@ with_card() {
 keep() { mkdir -p "$QUEUE" && printf '%s\n%s\n' "$text" "$(message late)" >> "$QUEUE/$(date +%s)-$1"; }
 
 send_all() {
-	text=$(message "$@" 2> /dev/null)
-	[ -n "$text" ] || text="$*"                     # messages.conf abîmé : l'alerte part quand même
+	text=$(message "$@")
 	note "$(printf '%s\n' "$text" | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }')"
 	for service in $(ls "$SERVICES" 2>/dev/null); do
 		deliver "$service"; result=$?
 		case $result in
-		1) note "$service : pas encore parti, ${code:-service injoignable}"; with_card keep "$service" ;;
-		2) note "$service : refusé, erreur $code" ;;
+		1) note "$(say unsent${code:+-code} service="$service" code="$code")"; with_card keep "$service" ;;
+		2) note "$(say lost service="$service" code="$code")" ;;
 		esac
 	done
 }
@@ -121,21 +125,21 @@ configure() {
 	cat "$SERVICES/$name" > "$SETTINGS" 2> /dev/null
 	while :; do
 		code=; mv "$SETTINGS" "$TMP/before"; : > "$SETTINGS"
-		questions
+		section=$name; questions; section=alert
 		text=$(message test); send; result=$?
 		if [ $result = 0 ]; then
-			! confirm "Message d'essai envoyé. Est-il arrivé ?" o || break
+			! confirm "$(say arrived)" yes || break
 		else
 			case $result$code:$name in
-			2*) echo "Refusé par le service (erreur $code) : une réponse est sans doute incorrecte." ;;
-			1:*) echo "Service injoignable : vérifier son adresse et l'accès à Internet." ;;
-			1429:* | 1402:free-mobile) echo "Trop de messages envoyés en peu de temps : attendre quelques minutes." ;;
-			1402:*) echo "Le crédit du compte est épuisé : le recharger, puis recommencer." ;;
-			*) echo "Le service est en panne (erreur $code)." ;;
+			2*) say refused code="$code" ;;
+			1:*) say unreachable ;;
+			1429:* | 1402:free-mobile) say too-many ;;
+			1402:*) say no-credit ;;
+			*) say broken code="$code" ;;
 			esac
 		fi
-		confirm "Recommencer ?" o && continue
-		confirm "L'activer quand même ?" n && break || return
+		confirm "$(say retry)" yes && continue
+		confirm "$(say use-anyway)" no && break || return
 	done
 	mv "$SETTINGS" "$SERVICES/$name"
 }
@@ -143,18 +147,18 @@ configure() {
 setup() {
 	. "$ROOT/usr/local/lib/prompt"
 	mkdir -p "$SERVICES" && chmod 700 "$SERVICES"
-	list=$(for file in "$LIB"/*; do
-		name=${file##*/}; . "$file"
+	list=$(for name in $(ls "$LIB"); do
 		[ -e "$SERVICES/$name" ] && checked=x || checked=
-		printf '%s|%s|%-13s%s\n' "$name" "$checked" "$label" "$about"
+		printf '%s|%s|%-13s%s\n' "$name" "$checked" "$(message "$name.label")" "$(message "$name.about")"
 	done)
-	echo "Services d'alerte : flèches et espace pour cocher, Entrée pour valider"
+	say choose
 	checklist "$list"
-	for file in "$LIB"/*; do
-		name=${file##*/}; . "$file"
+	for name in $(ls "$LIB"); do
+		. "$LIB/$name"
+		label=$(message "$name.label")
 		if ! echo "$chosen" | grep -qx "$name"; then
-			[ ! -e "$SERVICES/$name" ] || ! confirm "$label : effacer ses réglages ?" o || rm "$SERVICES/$name"
-		elif [ ! -e "$SERVICES/$name" ] || ! confirm "$label : garder les réglages actuels ?" o; then
+			[ ! -e "$SERVICES/$name" ] || ! confirm "$(say erase service="$label")" yes || rm "$SERVICES/$name"
+		elif [ ! -e "$SERVICES/$name" ] || ! confirm "$(say keep service="$label")" yes; then
 			configure
 		fi
 	done
@@ -170,9 +174,9 @@ if [ -z "$ROOT" ]; then
 fi
 
 case $1 in
---setup) setup; [ -n "$ROOT" ] || { lbu commit && echo "Réglages enregistrés sur la carte."; } ;;
---list) for name in $(ls "$SERVICES" 2>/dev/null); do . "$LIB/$name"; echo "$label"; done ;;
--*) sed -n '4,7s/^# *//p' "$0" ;;
+--setup) setup; [ -n "$ROOT" ] || { lbu commit && say saved; } ;;
+--list) for name in $(ls "$SERVICES" 2>/dev/null); do message "$name.label"; done ;;
+-*) say usage ;;
 '') send_late ;;
 *) send_all "$@" ;;
 esac

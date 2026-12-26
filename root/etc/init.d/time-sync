@@ -1,5 +1,5 @@
 #!/sbin/openrc-run
-description="Met le Pi à l'heure de la box dès que le réseau répond (DNSSEC en a besoin)"
+# Met le Pi à l'heure de la box dès que le réseau répond (DNSSEC en a besoin)
 
 depend() {
 	need net
@@ -14,7 +14,7 @@ forget_failures() {
 
 start() {
 	router=$(ip route | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)
-	ebegin "Mise à l'heure par la box"
+	ebegin "$(/usr/local/bin/message time-sync.start)"
 	if ! pidof chronyd >/dev/null; then
 		n=0
 		while [ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" != 1 ] && [ $n -lt 50 ]; do

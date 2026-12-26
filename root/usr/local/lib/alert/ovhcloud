@@ -1,13 +1,10 @@
-label='OVHcloud'
-about="SMS, vers tous les opérateurs"
-
 questions() {
-	echo 'Espace client : il faut un utilisateur SMS, un expéditeur et des crédits.'
-	field account 'Compte SMS, comme sms-ab1234-1' '' is_filled
-	field login 'Utilisateur SMS' '' is_filled
-	secret password 'Mot de passe de cet utilisateur'
-	field from 'Expéditeur déclaré dans le compte' '' is_filled
-	field phone 'Numéro à prévenir, comme +33639980123' '' is_phone
+	say help
+	field account '' is_filled
+	field login '' is_filled
+	secret password
+	field from '' is_filled
+	field phone '' is_phone
 }
 
 encode() { printf %s "$1" | od -An -v -tx1 | tr -d ' \n' | sed 's/../%&/g'; }

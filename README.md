@@ -19,6 +19,7 @@ ordinateur sous Linux avec une clé SSH (`ssh-keygen` pour en créer une).
 
 | Question | Conflit signalé |
 |---|---|
+| langue des alertes et des outils | |
 | adresse de la box | |
 | adresse fixe du DNS | déjà utilisée par une machine du réseau |
 | nom d'hôte | déjà porté par une autre machine |
@@ -85,6 +86,11 @@ active la prise réseau avant tout le reste, et Unbound se charge pendant qu'ell
 
 ## Alertes
 
+    ↩️ Cairn : mise à niveau 3.25.2 annulée
+    Cause : le DNS chiffré ne répond pas
+    Suite : version précédente rétablie
+    Code : E14
+
 Une alerte part quand quelque chose ne va pas, par tous les services cochés :
 
 | Service | Ce qu'il faut |
@@ -99,21 +105,10 @@ Une alerte part quand quelque chose ne va pas, par tous les services cochés :
 
 `alert --setup` rouvre la liste à cocher et envoie un essai. Si un service est injoignable,
 l'alerte attend sur la carte et repart au plus tard un quart d'heure après son retour. Sans
-aucun service, les alertes restent dans `/var/log/messages`. Pour ajouter un service, il
-suffit d'un fichier dans `/usr/local/lib/alert`, sur le modèle des autres.
+aucun service, les alertes restent dans `/var/log/messages`.
 
-### Textes
-
-    ↩️ Cairn : mise à niveau 3.25.2 annulée
-    Cause : le DNS chiffré ne répond pas
-    Suite : version précédente rétablie
-    Code : E14
-
-Tout vient de [`/etc/alert/messages.conf`](root/etc/alert/messages.conf) : la présentation, le
-nom de code, les emojis, les textes de chaque alerte et l'explication de chaque erreur. Un mot
-entre accolades y est remplacé à l'envoi, soit par une valeur comme `{error}`, `{code}` ou
-`{version}`, soit par une autre entrée du fichier. `message` montre le résultat sans rien
-envoyer, et `lbu commit` garde les changements.
+Pour ajouter un service, il faut un programme dans `/usr/local/lib/alert`, sur le modèle des
+autres, et ses textes dans `/etc/messages`.
 
 ### Codes d'erreur
 
@@ -125,6 +120,21 @@ envoyer, et `lbu commit` garde les changements.
 | E41, E42 | carte SD | la remplacer si l'alerte revient |
 | E43 à E45 | mise à niveau impossible | corriger la cause, puis `upgrade-system --force` |
 | E51 à E55 | nouvelle version écartée | rien, la précédente est rétablie |
+
+## Textes et langues
+
+L'installation, les alertes, les outils et le journal sont en français ou en anglais, selon la
+langue du système : celle de l'ordinateur pendant l'installation, puis celle du Pi, choisie à
+la première question et notée dans `/etc/locale.conf`.
+
+Chaque langue a son fichier dans [`/etc/messages`](root/etc/messages), par exemple
+[`fr.conf`](root/etc/messages/fr.conf). Il contient aussi la présentation des alertes, le nom
+de code et les emojis. Un mot entre accolades y est remplacé, soit par une valeur comme
+`{error}`, `{code}` ou `{version}`, soit par une autre entrée du fichier. `message` montre
+toutes les alertes sans rien envoyer, et `lbu commit` garde les changements.
+
+Pour ajouter une langue, copier `en.conf` sous son code, `de.conf` par exemple, et le traduire.
+Elle est alors proposée à l'installation. Ce qui n'est pas traduit reste en anglais.
 
 ## Mises à jour de sécurité
 

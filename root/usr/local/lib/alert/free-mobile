@@ -1,10 +1,7 @@
-label='Free Mobile'
-about="SMS, pour les abonnés (France)"
-
 questions() {
-	echo "Espace Abonné Free Mobile : l'option « Notifications par SMS » donne une clé."
-	field user 'Identifiant, 8 chiffres' '' is_filled
-	secret pass "Clé d'identification"
+	say help
+	field user '' is_filled
+	secret pass
 }
 
 # Free convertit le texte en Latin-1 puis le relit en UTF-8 : chaque octet est donc envoyé

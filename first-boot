@@ -43,11 +43,11 @@ finish() {
 
 	rm /etc/local.d/first-boot.start /etc/runlevels/default/local
 	lbu commit || return
-	echo "installation terminée"
+	message first-boot.done
 	alert ready
 	update-system                                   # correctifs parus depuis cette image d'Alpine
 	reboot
 }
 
-echo "installation en cours" | logger -t first-boot
+message first-boot.start | logger -t first-boot
 finish < /dev/null 2>&1 | logger -t first-boot &

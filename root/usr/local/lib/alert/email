@@ -1,15 +1,12 @@
-label='E-mail'
-about="par le serveur d'envoi de ta messagerie"
-
 questions() {
-	field server "Serveur d'envoi et port, comme smtp.exemple.org:465" '' is_server
-	field user 'Identifiant' '' is_filled
-	secret pass 'Mot de passe'
-	field from "Adresse de l'expéditeur" "$(setting user)" is_email
-	field to 'Adresse du destinataire' "$(setting from)" is_email
+	field server '' is_server
+	field user '' is_filled
+	secret pass
+	field from "$(setting user)" is_email
+	field to "$(setting from)" is_email
 }
-is_server() { echo "$1" | grep -qE '^[A-Za-z0-9.-]+:[0-9]+$' || refuse "Il faut un nom et un port, comme smtp.exemple.org:465"; }
-is_email() { echo "$1" | grep -qE '^[^ <>@]+@[^ <>@]+$' || refuse "Il faut une adresse e-mail."; }
+is_server() { echo "$1" | grep -qE '^[A-Za-z0-9.-]+:[0-9]+$' || refuse need-server; }
+is_email() { echo "$1" | grep -qE '^[^ <>@]+@[^ <>@]+$' || refuse need-email; }
 
 # Le port 465 est chiffré dès la connexion, les autres après la commande STARTTLS. Le
 # certificat est vérifié avant d'envoyer le mot de passe.

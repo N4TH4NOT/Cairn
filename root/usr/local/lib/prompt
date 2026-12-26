@@ -1,4 +1,5 @@
-# Questions posées dans le terminal, communes à install et à « alert --setup ».
+# Questions posées dans le terminal, communes à install et à « alert --setup ». Le script
+# appelant définit say, qui affiche un texte de /etc/messages (voir message).
 
 if [ -t 0 ]; then terminal=$(stty -g); else terminal=; fi
 restore() { [ -z "$terminal" ] || stty "$terminal" 2> /dev/null; }
@@ -12,34 +13,38 @@ trap leave INT TERM HUP
 # contrôle refuse la réponse, rendue dans $answer.
 ask() {
 	while :; do
-		printf '%s%s : ' "$1" "${2:+ [$2]}"
+		printf '%s ' "$(say question question="$1${2:+ [$2]}")"
 		read -r answer || leave
 		answer=${answer:-$2}
 		${3:-true} "$answer" && return
 	done
 }
 
-# Contrôles à donner à ask : ils disent pourquoi une réponse ne convient pas
-explain() { printf '%s\n' "$1" | fold -s -w 76 | sed 's/^/   /'; }
-refuse() { explain "$1"; return 1; }
-is_filled() { [ -n "$1" ] || refuse "Il faut une réponse."; }
-is_url() { echo "$1" | grep -qE '^https?://[^ ]+$' || refuse "Il faut une adresse complète, comme https://exemple.org/abc"; }
-is_phone() { echo "$1" | grep -qE '^\+[0-9]{8,15}$' || refuse "Il faut un numéro international sans espace, comme +33639980123"; }
+# Contrôles à donner à ask : ils disent, par un texte de /etc/messages, pourquoi une réponse
+# ne convient pas
+explain() { say "$@" | sed 's/^/   /'; }
+refuse() { explain "$@"; return 1; }
+is_filled() { [ -n "$1" ] || refuse need-answer; }
+is_url() { echo "$1" | grep -qE '^https?://[^ ]+$' || refuse need-url; }
+is_phone() { echo "$1" | grep -qE '^\+[0-9]{8,15}$' || refuse need-phone; }
 
 # Demande un mot de passe ou une clé, sans rien afficher
 ask_secret() {
-	printf "%s (rien ne s'affiche) : " "$1"
+	printf '%s ' "$(say question question="$1 $(say hidden)")"
 	[ -z "$terminal" ] || stty -echo
 	read -r answer || leave
 	restore; echo
 }
 
-# Question $1, à laquelle Entrée seule répond $2 : o ou n. Réussit si la réponse est oui.
+# Question $1, à laquelle Entrée seule répond $2 : yes ou no. Réussit si la réponse est oui.
 confirm() {
-	[ "$2" = o ] && choices=O/n || choices=o/N
-	printf '%s [%s] ' "$1" $choices
+	[ "$2" = yes ] && choices=$(say yes-no) || choices=$(say no-yes)
+	printf '%s [%s] ' "$1" "$choices"
 	read -r choice || leave                         # pas answer : il contient la réponse à confirmer
-	case ${choice:-$2} in [oOyY]*) return 0 ;; esac
+	[ -n "$choice" ] || { [ "$2" = yes ]; return; }
+	for start in $(say yes); do
+		case $choice in "$start"*) return 0 ;; esac
+	done
 	return 1
 }
 
@@ -71,7 +76,7 @@ checklist() {
 toggle() { items=$(echo "$items" | awk -F'|' -v OFS='|' -v n="$1" 'NR == n { $2 = $2 == "x" ? "" : "x" } 1'); }
 draw_list() {
 	echo "$items" | awk -F'|' -v at=$at '{
-		printf " %s %2d [%s] %s\033[K\n", NR == at ? ">" : " ", NR, $2 == "x" ? "x" : " ", $3 }'
+		printf " %s %2d [%s] %s\n", NR == at ? ">" : " ", NR, $2 == "x" ? "x" : " ", $3 }'
 }
 
 # Affiche le code de la touche frappée ; une flèche en envoie trois à la suite

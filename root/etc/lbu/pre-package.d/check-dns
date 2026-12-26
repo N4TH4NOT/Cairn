@@ -2,5 +2,5 @@
 # Lancé par « lbu commit » : refuse d'enregistrer sur la carte une configuration
 # que le DNS ne pourrait pas relire au prochain démarrage.
 unbound-checkconf >/dev/null && exit 0
-echo "Configuration DNS refusée : rien n'a été enregistré sur la carte." >&2
+/usr/local/bin/message check-dns.refused >&2
 exit 1

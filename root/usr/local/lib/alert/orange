@@ -1,11 +1,8 @@
-label='Orange'
-about="SMS, pour les clients (Afrique et Moyen-Orient)"
-
 questions() {
-	echo "Sur developer.orange.com, créer une application avec l'API SMS et du crédit."
-	field user 'Client ID' '' is_filled
-	secret pass 'Client secret'
-	field phone 'Numéro à prévenir, comme +33639980123' '' is_phone
+	say help
+	field user '' is_filled
+	secret pass
+	field phone '' is_phone
 }
 
 # Chaque message demande d'abord un jeton. L'expéditeur est l'indicatif du pays suivi de 0000.

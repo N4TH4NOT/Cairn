@@ -1,5 +1,6 @@
 #!/sbin/openrc-run
-description="Après une mise à niveau : garde la nouvelle version si tout fonctionne, sinon revient à l'ancienne"
+# Après une mise à niveau : garde la nouvelle version si tout fonctionne, sinon revient à
+# l'ancienne
 
 depend() {
 	after *

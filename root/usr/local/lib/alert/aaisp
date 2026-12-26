@@ -1,11 +1,8 @@
-label='AAISP'
-about="SMS, pour les clients d'Andrews & Arnold (Royaume-Uni)"
-
 questions() {
-	echo 'Le mot de passe « outgoing » du numéro se règle dans les pages de contrôle.'
-	field user 'Numéro VoIP du compte, comme +441632960123' '' is_phone
-	secret pass 'Mot de passe « outgoing »'
-	field phone 'Numéro à prévenir, comme +33639980123' '' is_phone
+	say help
+	field user '' is_phone
+	secret pass
+	field phone '' is_phone
 }
 
 # Le service répond toujours HTTP 200, avec un texte : « OK:1 », ou « ERR:100 » et une explication

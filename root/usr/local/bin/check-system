@@ -35,4 +35,4 @@ while code=$(problem); [ -n "$code" ]; do
 	[ "$(seconds)" -lt $limit ] || { echo "$code $(message $code)"; exit 1; }
 	sleep 3
 done
-[ ! -t 1 ] || echo "tout fonctionne"
+[ ! -t 1 ] || message check-system.works
