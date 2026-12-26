@@ -1,0 +1,12 @@
+#!/sbin/openrc-run
+description="Active la prise réseau au plus tôt : la négociation prend 4 s"
+
+depend() {
+	before modloop hwdrivers
+}
+
+start() {
+	ebegin "Activation de eth0"
+	ip link set eth0 up 2>/dev/null
+	eend 0
+}

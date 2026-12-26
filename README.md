@@ -59,3 +59,9 @@ une copie sur la carte sert au démarrage. Un domaine bloqué à tort s'autorise
 
 DNS sur TLS, port 853, pour les mêmes réseaux. Android l'utilise tout seul avec « DNS
 privé : Automatique ». Le certificat, auto-signé, est créé à l'installation.
+
+## Démarrage rapide
+
+Après une coupure de courant, le DNS répond en une vingtaine de secondes : `early-link`
+active la prise réseau avant tout le reste, et Unbound se charge pendant qu'elle négocie.
+`time-sync` prend l'heure de la box, ou à défaut sur Internet, car DNSSEC en a besoin.

@@ -1,0 +1,33 @@
+#!/sbin/openrc-run
+description="Met le Pi à l'heure de la box dès que le réseau répond (DNSSEC en a besoin)"
+
+depend() {
+	need net
+	before chronyd
+}
+
+forget_failures() {
+	unbound-control flush_bogus
+	unbound-control flush_negative
+	unbound-control flush_infra all
+}
+
+start() {
+	router=$(ip route | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)
+	ebegin "Mise à l'heure par la box"
+	if ! pidof chronyd >/dev/null; then
+		n=0
+		while [ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" != 1 ] && [ $n -lt 50 ]; do
+			sleep 0.2; n=$((n + 1))
+		done
+		for i in 1 2 3 4 5; do
+			chronyd -q -t 1 "server $router iburst maxsamples 1" >/dev/null 2>&1 && break
+		done
+		forget_failures >/dev/null 2>&1
+	fi
+	# Si la box démarre plus lentement que le Pi, chronyd prend le relais. Seul, il
+	# n'essaierait que toutes les 8 à 32 s : on le relance jusqu'à ce que l'heure
+	# soit juste, puis on oublie les échecs mémorisés en attendant.
+	(until chronyc waitsync 1; do chronyc burst 4/4 $router; sleep 1; done; forget_failures) >/dev/null 2>&1 &
+	eend 0
+}
