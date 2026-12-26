@@ -102,7 +102,7 @@ An alert is sent when something goes wrong, through every service you ticked:
 | Service | What you need |
 |---|---|
 | ntfy | the ntfy app, without an account; a personal server works too |
-| Email | an account with any provider |
+| Email | an account with any provider, and `curl` on the computer for the test |
 | Telegram | a bot created with @BotFather |
 | Discord | the right to create a webhook in a channel |
 | Webhook | a Slack, Mattermost or compatible address |

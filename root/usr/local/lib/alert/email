@@ -24,7 +24,7 @@ send() {
 	} > "$TMP/mail"
 	if command -v curl > /dev/null; then
 		[ "$port" = 465 ] && scheme=smtps || scheme=smtp
-		printf 'user = "%s:%s"\n' "$(quote user)" "$(quote pass)" |
+		option user "$(setting user):$(setting pass)" |
 			curl -s -m 30 --ssl-reqd -K - --mail-from "$(setting from)" --mail-rcpt "$(setting to)" \
 				--crlf -T "$TMP/mail" -o /dev/null -w '%{response_code}' "$scheme://$server" > "$TMP/log"
 	else
@@ -34,7 +34,7 @@ send() {
 		# n'est qu'un avertissement pour sendmail.
 		SMTP_ANTISPAM_DELAY=1 sendmail -v -w 15 -f "$(setting from)" -amLOGIN \
 			-H "openssl s_client -quiet -verify_quiet -verify_return_error -verify_hostname $host $starttls -connect $server" \
-			"$(setting to)" 4< "$TMP/login" < "$TMP/mail" > "$TMP/log" 2>&1 &&
+			-- "$(setting to)" 4< "$TMP/login" < "$TMP/mail" > "$TMP/log" 2>&1 &&
 			! grep -q 'Bad recipient' "$TMP/log"
 	fi && return
 	code=$(grep -oE "(^|recv:')[45][0-9][0-9]" "$TMP/log" | tail -n 1 | tr -dc 0-9)
@@ -42,4 +42,3 @@ send() {
 	case $code in 5??) return 2 ;; esac
 	return 1
 }
-quote() { setting "$1" | sed 's/[\\"]/\\&/g'; }

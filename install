@@ -54,7 +54,8 @@ ask_language() {
 	language=$answer
 }
 check_language() {
-	[ -e "$HERE/root/etc/messages/$1.conf" ] || refuse need-language languages="$languages"
+	echo "$1" | grep -qx '[A-Za-z_]*' && [ -e "$HERE/root/etc/messages/$1.conf" ] ||
+		refuse need-language languages="$languages"
 }
 
 ask_router() { ask "$(say ask-router)" "$router" check_router; router=$answer; }
@@ -72,6 +73,7 @@ check_address() {
 	last=$(((1 << (32 - size)) - 1)); rank=$(($(number "$new") & last))
 	[ "$new" != "$router" ] && [ $rank != 0 ] && [ $rank != $last ] ||
 		{ refuse reserved; return; }
+	private "$new/$size" || conflict public-address address="$new/$size" || return
 	! in_use "$new" || conflict address-used address="$new"
 }
 
@@ -176,8 +178,12 @@ branch=$(sed -n 's/^alpine-rpi-\([0-9]*\.[0-9]*\)\..*/\1/p' "$CARD/.alpine-relea
 [ -z "$(ls "$CARD"/*.apkovl.tar.gz 2> /dev/null)" ] ||
 	confirm "$(say replace)" no || exit 1
 
-T=$(mktemp -d) || exit 1
-trap 'rm -rf "$T"' EXIT
+# $T contiendra des secrets. Les autres comptes de cet ordinateur ne peuvent pas y entrer, quels que
+# soient ses droits, car mktemp leur ferme le dossier WORK.
+WORK=$(mktemp -d) || exit 1
+trap 'rm -rf "$WORK"' EXIT
+T=$WORK/card
+mkdir "$T"
 if [ -n "$BACKUP" ]; then
 	tar -xpzf "$BACKUP" -C "$T" 2> /dev/null && [ -e "$T/etc/init.d/mydns" ] || stop bad-backup backup="$BACKUP"
 else
@@ -209,7 +215,7 @@ chmod -R go= "$T/root" "$T/etc/crontabs/root"
 [ ! -d "$T/etc/alert/services" ] || chmod -R go= "$T/etc/alert/services"
 
 # Une seule configuration sur la carte, sinon Alpine pourrait démarrer avec l'ancienne
-tar -C "$T" --owner=0 --group=0 -czf "$CARD/new.tmp" $(ls "$T") && rm -f "$CARD"/*.apkovl.tar.gz &&
+tar -C "$T" --owner=0 --group=0 -czf "$CARD/new.tmp" -- $(ls "$T") && rm -f "$CARD"/*.apkovl.tar.gz &&
 	mv "$CARD/new.tmp" "$CARD/$(cat "$T/etc/hostname").apkovl.tar.gz" && sync ||
 	stop full
 address=$(sed -n 's/^[[:space:]]*address \([0-9.]*\).*/\1/p' "$T/etc/network/interfaces")

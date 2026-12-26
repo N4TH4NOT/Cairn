@@ -48,16 +48,24 @@ json() {
 basic() { echo "Authorization: Basic $(printf %s "$(setting user):$(setting pass)" | base64 | tr -d '\n')"; }
 
 # Envoie $2, du JSON ou un formulaire, à l'adresse $1, avec l'en-tête $3 s'il y en a un. La
-# réponse reste dans $TMP/answer.
+# réponse reste dans $TMP/answer. L'adresse et l'en-tête peuvent contenir un secret, et tous les
+# comptes d'un ordinateur voient les arguments des programmes : ils sont donc lus dans un
+# fichier. Seul le wget du Pi ne sait pas le faire, mais le service mydns y cache ces arguments.
 post() {
 	url=$1 protocol=HTTP
 	case $2 in "{"*) type=json ;; *) type=x-www-form-urlencoded ;; esac
 	type="Content-Type: application/$type"
 	printf %s "$2" > "$TMP/body"; : > "$TMP/answer"
-	if command -v wget > /dev/null; then
-		wget -t 1 -T 15 -S -O "$TMP/answer" --header "$type" ${3:+--header "$3"} --post-file "$TMP/body" "$1"
+	if command -v curl > /dev/null; then
+		{ option url "$1"; [ -z "$3" ] || option header "$3"; } |
+			curl -sg -m 20 -K - -H "$type" --data-binary "@$TMP/body" -D - -o "$TMP/answer"
+	elif gnu_wget; then
+		printf 'header = %s\n' "$3" > "$TMP/wgetrc"
+		printf '%s\n' "$1" | WGETRC=$TMP/wgetrc wget -t 1 -T 15 -S -O "$TMP/answer" \
+			--header "$type" --post-file "$TMP/body" -i -
 	else
-		curl -s -m 20 -D - -o "$TMP/answer" -H "$type" ${3:+-H "$3"} --data-binary "@$TMP/body" "$1"
+		wget -t 1 -T 15 -S -O "$TMP/answer" \
+			--header "$type" --post-file "$TMP/body" ${3:+--header "$3"} "$1"
 	fi > "$TMP/log" 2>&1
 	code=$(sed -n 's/^ *HTTP\/[^ ]* \([0-9]*\).*/\1/p' "$TMP/log" | head -n 1)
 	case $code in
@@ -66,7 +74,18 @@ post() {
 	esac
 	return 2
 }
-fetch() { wget -q -T 15 -O - "$1" 2>/dev/null || curl -s -m 20 "$1"; }
+# Affiche ce que contient l'adresse $1, avec les mêmes précautions
+fetch() {
+	if command -v curl > /dev/null; then
+		option url "$1" | curl -sg -m 20 -K -
+	elif gnu_wget; then
+		printf '%s\n' "$1" | wget -q -T 15 -O - -i -
+	else
+		wget -q -T 15 -O - "$1"
+	fi 2> /dev/null
+}
+gnu_wget() { wget --version > /dev/null 2>&1; }
+option() { printf '%s = "%s"\n' "$1" "$(printf %s "$2" | sed 's/[\\"]/\\&/g')"; }
 
 # --- Envoi -------------------------------------------------------------------------------
 

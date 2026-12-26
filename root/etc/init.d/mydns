@@ -25,6 +25,10 @@ start_pre() {
 	# Les sauvegardes de la carte SD contiennent des secrets (mot de passe, clés
 	# SSH) et son format FAT ignore les permissions : seul root peut y accéder.
 	chmod 700 /media
+	# Un service piraté ne doit pas voir les commandes de root, car l'adresse ou l'en-tête d'une
+	# alerte peuvent contenir un secret, ni retenir les verrous des mises à jour.
+	mount -o remount,hidepid=2 /proc
+	checkpath -f -m 0600 /run/update-system.lock /run/update-threats.lock
 	checkpath -d -m 0755 /var/lib/unbound
 	rm -f /run/mydns.starting
 	# gunzip contrôle l'intégrité de la copie. Le fichier doit toujours exister.

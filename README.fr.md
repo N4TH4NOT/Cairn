@@ -102,7 +102,7 @@ Une alerte part quand quelque chose ne va pas, par tous les services cochés :
 | Service | Ce qu'il faut |
 |---|---|
 | ntfy | l'application ntfy, sans compte ; un serveur personnel convient aussi |
-| E-mail | un compte chez n'importe quel fournisseur |
+| E-mail | un compte chez n'importe quel fournisseur, et `curl` sur l'ordinateur pour l'essai |
 | Telegram | un robot créé avec @BotFather |
 | Discord | le droit de créer un webhook dans un salon |
 | Webhook | une adresse Slack, Mattermost ou compatible |
