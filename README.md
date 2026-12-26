@@ -1,174 +1,178 @@
 # Cairn
 
-Un serveur DNS pour la maison, sur un Raspberry Pi sous Alpine Linux. Son nom vient des
-cairns, ces tas de pierres qui indiquent le chemin.
+English | [Français](README.fr.md)
 
-## Installer
+A DNS server for the home, on a Raspberry Pi running Alpine Linux. It is named after cairns,
+the piles of stones that mark a path.
 
-Il faut un Raspberry Pi 64 bits relié à la box par un câble, une carte SD de 4 Go ou plus, et un
-ordinateur sous Linux avec une clé SSH (`ssh-keygen` pour en créer une).
+## Install
 
-1. Télécharger l'image « Raspberry Pi » d'[Alpine Linux](https://alpinelinux.org/downloads/),
-   version 3.25 ou plus récente, fichier `aarch64.img.gz`. L'écrire sur la carte, par
-   exemple avec Raspberry Pi Imager.
-2. Rebrancher la carte, puis lancer `./install /media/$USER/PIBOOT`, avec le dossier où elle
-   est montée, et répondre aux questions ci-dessous.
-3. Mettre la carte dans le Pi et le brancher. Il termine seul en quelques minutes, puis envoie
-   l'alerte « en service » par les services cochés.
-4. Dans les réglages DHCP de la box, indiquer l'adresse du DNS comme seul serveur DNS.
+You need a 64-bit Raspberry Pi connected to the router with a cable, an SD card of 4 GB or more, and
+a Linux computer with an SSH key (`ssh-keygen` creates one).
 
-| Question | Conflit signalé |
+1. Download the "Raspberry Pi" image of [Alpine Linux](https://alpinelinux.org/downloads/),
+   version 3.25 or later, file `aarch64.img.gz`. Write it to the card, with Raspberry Pi Imager
+   for example.
+2. Plug the card in again, then run `./install /media/$USER/PIBOOT`, with the folder where it is
+   mounted, and answer the questions below.
+3. Put the card in the Pi and plug it in. It finishes by itself in a few minutes, then sends the
+   alert "up and running" through the services you ticked.
+4. In the DHCP settings of the router, enter the address of the DNS server as the only DNS
+   server.
+
+| Question | Conflict reported |
 |---|---|
-| langue des alertes et des outils | |
-| adresse de la box | |
-| adresse fixe du DNS | déjà utilisée par une machine du réseau |
-| nom d'hôte | déjà porté par une autre machine |
-| domaine du réseau local | déjà annoncé par la box, ou `.local` |
-| machines à nommer | nom donné deux fois, toujours refusé |
-| autres réseaux à servir, un VPN par exemple | réseau public, toujours refusé |
-| heure des mises à jour | |
-| services d'alerte, dans une liste à cocher | message d'essai refusé ou pas arrivé |
+| language of the alerts and tools | |
+| address of the router | |
+| fixed address of the DNS server | already used by a machine on the network |
+| host name | already used by another machine |
+| domain of the local network | already announced by the router, or `.local` |
+| machines to name | name given twice, always refused |
+| other networks to serve, a VPN for example | public network, always refused |
+| hour of the updates | |
+| alert services, in a list to tick | test message refused or not received |
 
-Les autres réponses peuvent être gardées malgré le conflit. Un récapitulatif permet de tout
-corriger avant d'écrire la carte. Les fichiers installés sont dans `root/`, chacun à son
-emplacement sur le Pi ; les mots `@…@` y sont remplacés par les réponses.
+The other answers can be kept despite the conflict. A summary lets you correct everything before
+the card is written. The installed files are in `root/`, each at its place on the Pi; the words
+`@…@` in them are replaced by your answers.
 
-## Système de base
+## Base system
 
-- Accès : `ssh root@ADRESSE`, par clé uniquement. Le mot de passe root, vide au départ, ne
-  sert qu'avec un écran et un clavier ; `passwd` permet d'en choisir un.
-- Alpine tourne entièrement en mémoire. **Une modification n'est gardée qu'après
-  `lbu commit`**, qui enregistre `/etc` et les chemins de
-  [`lbu.list`](root/etc/apk/protected_paths.d/lbu.list) sur la carte.
-- L'adresse du Pi et celle de la box sont dans `/etc/network/interfaces`.
+- Access: `ssh root@ADDRESS`, with a key only. The root password, empty at first, is only used
+  with a screen and a keyboard; `passwd` sets one.
+- Alpine runs entirely in memory. **A change is only kept after `lbu commit`**, which saves
+  `/etc` and the paths listed in [`lbu.list`](root/etc/apk/protected_paths.d/lbu.list) to the
+  card.
+- The addresses of the Pi and of the router are in `/etc/network/interfaces`.
 
 ## DNS
 
-Unbound interroge lui-même les serveurs racine d'Internet, sans résolveur tiers.
+Unbound queries the root servers of the Internet itself, without any third-party resolver.
 
-| Fichier de `/etc/unbound` | Rôle |
+| File in `/etc/unbound` | Role |
 |---|---|
-| `homelab.conf` | noms du réseau local, dans le domaine choisi |
-| `custom.conf` | domaines à bloquer ou à autoriser soi-même |
-| `access.conf` | réseaux servis ; un VPN ou un préfixe IPv6 s'ajoutent ici |
-| `unbound.conf.d/mydns.conf` | cache et sécurité |
+| `homelab.conf` | names of the local network, in the chosen domain |
+| `custom.conf` | domains to block or to allow yourself |
+| `access.conf` | networks served; add a VPN or an IPv6 prefix here |
+| `unbound.conf.d/mydns.conf` | cache and security |
 
-Les noms de `homelab.conf` passent avant ceux d'Internet. Le domaine choisi peut donc aussi
-exister sur Internet : ses autres noms y restent cherchés.
+The names in `homelab.conf` come before those of the Internet. The chosen domain can therefore
+also exist on the Internet: its other names are still looked up there.
 
-Pour appliquer un changement sans coupure, puis le garder :
+To apply a change without interruption, then keep it:
 
     unbound-checkconf && unbound-control fast_reload && lbu commit
 
-`lbu commit` refuse une configuration que le DNS ne saurait pas relire. Le service
-s'appelle `mydns` et redémarre tout seul s'il s'arrête.
+`lbu commit` refuses a configuration that the DNS server could not read again. The service is
+called `mydns` and restarts by itself if it stops.
 
-Ce DNS n'est pas fait pour être ouvert à tout Internet. Hors de chez soi, passer par un VPN.
+This DNS server is not meant to be open to the whole Internet. Away from home, use a VPN.
 
-## Blocage des domaines malveillants
+## Blocking malicious domains
 
-Environ 270 000 domaines, tirés des *Threat Intelligence Feeds* de
-[HaGeZi](https://github.com/hagezi/dns-blocklists). Les publicités ne sont pas visées.
-`update-threats` met la liste à jour chaque jour, la contrôle et la charge sans coupure ;
-une copie sur la carte sert au démarrage. Un domaine bloqué à tort s'autorise dans
-`custom.conf`.
+About 270,000 domains, from the *Threat Intelligence Feeds* of
+[HaGeZi](https://github.com/hagezi/dns-blocklists). Ads are not targeted. `update-threats`
+updates the list every day, checks it and loads it without interruption; a copy on the card is
+used at start-up. A domain blocked by mistake can be allowed in `custom.conf`.
 
-## DNS chiffré
+## Encrypted DNS
 
-DNS sur TLS, port 853, pour les mêmes réseaux. Android l'utilise tout seul avec « DNS
-privé : Automatique ». Le certificat, auto-signé, est créé à l'installation.
+DNS over TLS, port 853, for the same networks. Android uses it by itself with "Private DNS:
+Automatic". The self-signed certificate is created during the installation.
 
-## Démarrage rapide
+## Fast start-up
 
-Après une coupure de courant, le DNS répond en une vingtaine de secondes : `early-link`
-active la prise réseau avant tout le reste, et Unbound se charge pendant qu'elle négocie.
-`time-sync` prend l'heure de la box, ou à défaut sur Internet, car DNSSEC en a besoin.
+After a power cut, the DNS server responds in about twenty seconds: `early-link` enables the
+network port before everything else, and Unbound loads while it negotiates. `time-sync` takes the
+time from the router, or failing that from the Internet, because DNSSEC needs it.
 
-## Alertes
+## Alerts
 
-    ↩️ Cairn : mise à niveau 3.25.2 annulée
-    Cause : le DNS chiffré ne répond pas
-    Suite : version précédente rétablie
-    Code : E14
+    ↩️ Cairn: upgrade to 3.25.2 cancelled
+    Cause: encrypted DNS is not responding
+    Next: previous version restored
+    Code: E14
 
-Une alerte part quand quelque chose ne va pas, par tous les services cochés :
+An alert is sent when something goes wrong, through every service you ticked:
 
-| Service | Ce qu'il faut |
+| Service | What you need |
 |---|---|
-| ntfy | l'application ntfy, sans compte ; un serveur personnel convient aussi |
-| E-mail | un compte chez n'importe quel fournisseur |
-| Telegram | un robot créé avec @BotFather |
-| Discord | le droit de créer un webhook dans un salon |
-| Webhook | une adresse Slack, Mattermost ou compatible |
-| SMS par OVHcloud | un compte SMS avec des crédits ; convient à tous les opérateurs |
-| SMS par un opérateur | être client d'Andrews & Arnold (Royaume-Uni), Free Mobile (France), Orange (Afrique et Moyen-Orient) ou sipgate (Allemagne) |
+| ntfy | the ntfy app, without an account; a personal server works too |
+| Email | an account with any provider |
+| Telegram | a bot created with @BotFather |
+| Discord | the right to create a webhook in a channel |
+| Webhook | a Slack, Mattermost or compatible address |
+| Text messages through OVHcloud | an SMS account with credits; works with every operator |
+| Text messages through an operator | being a customer of Andrews & Arnold (UK), Free Mobile (France), Orange (Africa and the Middle East) or sipgate (Germany) |
 
-`alert --setup` rouvre la liste à cocher et envoie un essai. Si un service est injoignable,
-l'alerte attend sur la carte et repart au plus tard un quart d'heure après son retour. Sans
-aucun service, les alertes restent dans `/var/log/messages`.
+`alert --setup` opens the list again and sends a test. If a service is unreachable, the alert
+waits on the card and leaves at most fifteen minutes after the service is back. Without any
+service, alerts stay in `/var/log/messages`.
 
-Pour ajouter un service, il faut un programme dans `/usr/local/lib/alert`, sur le modèle des
-autres, et ses textes dans `/etc/messages`.
+To add a service, you need a program in `/usr/local/lib/alert`, modelled on the others, and its
+texts in `/etc/messages`.
 
-### Codes d'erreur
+### Error codes
 
-| Codes | Origine | À faire |
+| Codes | Origin | What to do |
 |---|---|---|
-| E11 à E17 | un service ne fonctionne plus | lancer `check-system` ; si le problème reste, redémarrer |
-| E21 à E24 | téléchargement impossible | rien, sauf si l'alerte revient : vérifier l'accès à Internet |
-| E31 à E37 | contenu reçu refusé | rien, la version en place continue de servir |
-| E41, E42 | carte SD | la remplacer si l'alerte revient |
-| E43 à E45 | mise à niveau impossible | corriger la cause, puis `upgrade-system --force` |
-| E51 à E55 | nouvelle version écartée | rien, la précédente est rétablie |
+| E11 to E17 | a service no longer works | run `check-system`; if the problem remains, restart |
+| E21 to E24 | download impossible | nothing, unless the alert returns: check the Internet access |
+| E31 to E37 | content received refused | nothing, the current version keeps working |
+| E41, E42 | SD card | replace it if the alert returns |
+| E43 to E45 | upgrade impossible | fix the cause, then `upgrade-system --force` |
+| E51 to E55 | new version rejected | nothing, the previous one is restored |
 
-## Textes et langues
+## Texts and languages
 
-L'installation, les alertes, les outils et le journal sont en français ou en anglais, selon la
-langue du système : celle de l'ordinateur pendant l'installation, puis celle du Pi, choisie à
-la première question et notée dans `/etc/locale.conf`.
+The installation, the alerts, the tools and the log are in English or French, depending on the
+language of the system: that of the computer during the installation, then that of the Pi, chosen
+in the first question and stored in `/etc/locale.conf`.
 
-Chaque langue a son fichier dans [`/etc/messages`](root/etc/messages), par exemple
-[`fr.conf`](root/etc/messages/fr.conf). Il contient aussi la présentation des alertes, le nom
-de code et les emojis. Un mot entre accolades y est remplacé, soit par une valeur comme
-`{error}`, `{code}` ou `{version}`, soit par une autre entrée du fichier. `message` montre
-toutes les alertes sans rien envoyer, et `lbu commit` garde les changements.
+Each language has its file in [`/etc/messages`](root/etc/messages), for example
+[`en.conf`](root/etc/messages/en.conf). It also holds the layout of the alerts, the code name and
+the emojis. A word in braces is replaced, either by a value like `{error}`, `{code}` or
+`{version}`, or by another entry of the file. `message` shows all the alerts without sending
+anything, and `lbu commit` keeps the changes.
 
-Pour ajouter une langue, copier `en.conf` sous son code, `de.conf` par exemple, et le traduire.
-Elle est alors proposée à l'installation. Ce qui n'est pas traduit reste en anglais.
+To add a language, copy `en.conf` under its code, `de.conf` for example, and translate it. It is
+then offered during the installation. Whatever is not translated stays in English.
 
-## Mises à jour de sécurité
+The comments in the scripts and settings are in French.
 
-`update-system` passe un jour sur deux, à l'heure choisie, réglable dans
-`/etc/crontabs/root`. Le Pi suit le fuseau horaire de l'ordinateur qui l'a installé. Les
-paquets sont installés et essayés en mémoire, puis écrits sur la carte si `check-system` ne
-trouve aucun problème. Sinon, le Pi redémarre sur la version précédente.
+## Security updates
 
-`check-system` contrôle le DNS, le blocage, l'accès à Internet, le DNS chiffré, SSH et
-l'heure, et affiche le premier problème trouvé avec son code.
+`update-system` runs every other day, at the chosen hour, which can be changed in
+`/etc/crontabs/root`. The Pi uses the time zone of the computer that installed it. The packages
+are installed and tried in memory, then written to the card if `check-system` finds no problem.
+Otherwise, the Pi restarts on the previous version.
 
-## Mises à niveau d'Alpine
+`check-system` checks the DNS server, the blocking, the Internet access, the encrypted DNS, SSH
+and the clock, and shows the first problem found with its code.
 
-`upgrade-system` suit `update-system` et installe les nouvelles versions d'Alpine, noyau
-compris. La carte porte deux systèmes complets, qui servent à tour de rôle. La nouvelle
-version, dont la signature est vérifiée, est écrite sur la partition libre, puis démarrée une
-seule fois, à l'essai. Elle est adoptée si `check-system` ne trouve aucun problème. Si elle
-échoue ou ne démarre pas, le Pi revient tout seul à la précédente.
+## Alpine upgrades
 
-    upgrade-system           # chercher et installer une nouvelle version maintenant
-    upgrade-system --back    # revenir à la version précédente, avec ses réglages d'alors
+`upgrade-system` follows `update-system` and installs new versions of Alpine, kernel included.
+The card holds two complete systems, used in turn. The new version, whose signature is checked,
+is written to the free partition, then started only once, on trial. It is adopted if
+`check-system` finds no problem. If it fails or does not start, the Pi returns to the previous one
+by itself.
 
-Le programme de démarrage du Pi doit dater de décembre 2022 ou plus tard. Raspberry Pi
-Imager sait le mettre à jour.
+    upgrade-system           # look for a new version and install it now
+    upgrade-system --back    # return to the previous version, with its settings of that time
 
-## Sauvegarder et restaurer
+The boot firmware of the Pi must date from December 2022 or later. Raspberry Pi Imager can update
+it.
 
-Pour copier tous les réglages sur son ordinateur :
+## Back up and restore
 
-    (umask 077; ssh root@ADRESSE lbu package - > ~/mydns-backup.tgz)
+To copy all the settings to your computer:
 
-Cette archive contient aussi les clés et les mots de passe : elle se garde en lieu sûr,
-jamais dans ce dépôt.
+    (umask 077; ssh root@ADDRESS lbu package - > ~/mydns-backup.tgz)
 
-Si la carte tombe en panne, écrire l'image d'Alpine sur une autre, puis lancer
-`./install /media/$USER/PIBOOT ~/mydns-backup.tgz`. Le DNS revient à l'identique, alertes et
-clés comprises.
+This archive also contains the keys and passwords: keep it in a safe place, never in this
+repository.
+
+If the card fails, write the Alpine image to another one, then run
+`./install /media/$USER/PIBOOT ~/mydns-backup.tgz`. The DNS server comes back exactly as it was,
+alerts and keys included.
