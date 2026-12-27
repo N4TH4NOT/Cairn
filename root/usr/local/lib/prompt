@@ -14,7 +14,11 @@ trap leave INT TERM HUP
 # contrôle refuse la réponse, rendue dans $answer.
 ask() {
 	while :; do
-		printf '%s ' "$(say question question="$1${2:+ [$2]}")"
+		# La réponse proposée, secrète parfois, est ajoutée après say : c'est un programme, et tous les
+		# comptes d'un ordinateur voient les arguments des programmes
+		shown=$(say question question="$1${2:+ []}")
+		[ -z "$2" ] || shown="${shown%%\[\]*}[$2]${shown#*\[\]}"
+		printf '%s ' "$shown"
 		read -r answer || leave
 		answer=${answer:-$2}
 		${3:-true} "$answer" && return
