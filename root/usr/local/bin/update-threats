@@ -139,11 +139,12 @@ update() {
 	[ -z "$late" ] || /usr/local/bin/alert threats-late lists="$late" error="$reason" log=late count=3
 	[ -n "$fresh" ] || exit 1
 
-	# 2. Réunit les listes, sauf les serveurs dont dépendent les mises à jour et les alertes, et les noms
-	# de homelab.conf : Unbound refuserait qu'ils soient à la fois donnés et bloqués.
+	# 2. Réunit les listes, sauf les serveurs dont dépendent les mises à jour, les alertes et l'heure, et
+	# les noms de homelab.conf : Unbound refuserait qu'ils soient à la fois donnés et bloqués.
 	spared=$({
 		cat "$CHOICE" /etc/apk/repositories /usr/local/lib/alert/* /etc/alert/services/* 2> /dev/null |
 			sed -nE 's#.*https?://([^/:]*).*#\1#p; s#^server=([^/:]*):[0-9]+$#\1#p'
+		sed -nE 's/^(server|pool|peer)[[:space:]]+([^[:space:]]+).*/\2/p' /etc/chrony/chrony.conf /etc/chrony/conf.d/* 2> /dev/null
 		sed -nE 's/^[[:space:]]*local-(zone|data):[[:space:]]*"?([^" ]*[^." ])[." ].*/\2/p' /etc/unbound/homelab.conf
 	} | tr A-Z. a-z, | rev)
 	# Les noms étant à l'envers (moc,elpmexe), le tri place chaque domaine juste avant ses sous-domaines,

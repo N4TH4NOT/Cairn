@@ -114,8 +114,8 @@ et la nouvelle version sont en effet toutes deux en mémoire. Nombres et tailles
 `update-threats` passe chaque jour, contrôle les listes et les charge sans coupure. Si l'une
 d'elles manque ou arrive incomplète, sa dernière version reste en service. Une copie sur la carte
 sert au démarrage, plus long d'environ 7 secondes par million de domaines. Un domaine bloqué à tort
-s'autorise dans `custom.conf`. Les noms de `homelab.conf` et les serveurs des mises à jour et des
-alertes ne sont jamais bloqués.
+s'autorise dans `custom.conf`. Les noms de `homelab.conf` et les serveurs des mises à jour, des
+alertes et de l'heure ne sont jamais bloqués.
 
 Pour ajouter une liste, écrire une ligne de plus dans
 [`threats.list`](root/etc/unbound/threats.list), puis la cocher avec `update-threats --setup`.

@@ -113,8 +113,8 @@ are both in memory during an update. Numbers and sizes date from December 2026.
 `update-threats` runs every day, checks the lists and loads them without interruption. If one of
 them is missing or arrives incomplete, its last version stays active. A copy on the card is used at
 start-up, which takes about 7 seconds longer per million domains. A domain blocked by mistake can be
-allowed in `custom.conf`. The names in `homelab.conf` and the servers of the updates and alerts are
-never blocked.
+allowed in `custom.conf`. The names in `homelab.conf` and the servers of the updates, alerts and
+time are never blocked.
 
 To add a list, write one more line in [`threats.list`](root/etc/unbound/threats.list), then tick it
 with `update-threats --setup`.
