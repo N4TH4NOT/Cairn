@@ -26,9 +26,8 @@ pending() {
 
 packages() { apk "$@" list -I 2>/dev/null | cut -d' ' -f1 | sort; }
 
-# Met dans $error l'explication du problème éventuel. Le verrou (9) ne doit pas survivre dans
-# les commandes de check-system.
-healthy() { error=$(check-system 9>&-); }
+# Met dans $error l'explication du problème éventuel
+healthy() { error=$(check-system); }
 
 rollback() {
 	say cancelled packages="$updated"
@@ -42,7 +41,7 @@ restart_changed() {
 	for s in syslogd:syslog crond:crond chronyd:chronyd sshd:sshd unbound:mydns; do
 		for p in $(pidof ${s%:*}); do
 			grep -q '(deleted)' /proc/$p/maps || continue
-			rc-service -q ${s#*:} restart 9>&-
+			rc-service -q ${s#*:} restart
 			break
 		done
 	done
@@ -74,45 +73,51 @@ save_to_card() {
 	return 1
 }
 
+update() {
+	trap 'rm -rf "${TMP:?}"' EXIT
+	rm -rf "${TMP:?}"; mkdir $TMP; cp -r $CACHE $TMP/cache
+
+	# 1. Télécharge. Un échec isolé (box ou serveur en maintenance) n'est pas un souci.
+	boots_same $TMP/cache && outdated=no || outdated=yes
+	n=1
+	until apk_ram update && apk_ram cache download --upgrade && apk_ram upgrade --simulate; do
+		if [ $n -lt 5 ]; then n=$((n + 1)); sleep 60; continue; fi
+		say postponed error=packages-download log=$LOG
+		[ ! -e $FAILED ] || alert update-late error=packages-download log=$LOG count=2
+		: > $FAILED
+		exit 1
+	done
+	rm -f $FAILED
+	updated=$(pending)
+
+	# 2. Installe, relance ce qui a changé et vérifie que tout marche encore
+	healthy || { alert update-blocked error="$error"; exit 1; }
+	if [ -n "$updated" ]; then
+		# Hors ligne, apk ne signale pas un paquet absent du cache : on vérifie qu'il n'en reste aucun
+		apk_ram --no-network upgrade && [ -z "$(pending)" ] || rollback install-incomplete
+		restart_changed
+		healthy || rollback "$error"
+		say installed packages="$updated"
+		outdated=yes
+	fi
+
+	# 3. Met la carte à jour, si elle ne redonne pas déjà ce système au démarrage
+	[ $outdated = yes ] || { say current; exit 0; }
+	apk_ram --no-network cache clean
+	if boots_same $TMP/cache; then
+		mount -o remount,rw $CARD && save_to_card && saved=yes || saved=no
+		sync; mount -o remount,ro $CARD
+		[ $saved = no ] || { say saved; exit 0; }
+		error=card-full
+	else
+		error=rehearsal-failed
+	fi
+	alert update-unsaved error=$error
+	exit 1
+}
+
+# Une seule mise à jour à la fois. Les programmes que lance update n'ont pas le verrou (9) : l'un d'eux,
+# resté bloqué, ne peut donc pas le retenir.
 exec 9> /run/update-system.lock
 flock -n 9 || { say busy; exit 1; }
-trap 'rm -rf "${TMP:?}"' EXIT
-rm -rf "${TMP:?}"; mkdir $TMP; cp -r $CACHE $TMP/cache
-
-# 1. Télécharge. Un échec isolé (box ou serveur en maintenance) n'est pas un souci.
-boots_same $TMP/cache && outdated=no || outdated=yes
-n=1
-until apk_ram update && apk_ram cache download --upgrade && apk_ram upgrade --simulate; do
-	if [ $n -lt 5 ]; then n=$((n + 1)); sleep 60; continue; fi
-	say postponed error=packages-download log=$LOG
-	[ ! -e $FAILED ] || alert update-late error=packages-download log=$LOG count=2
-	: > $FAILED
-	exit 1
-done
-rm -f $FAILED
-updated=$(pending)
-
-# 2. Installe, relance ce qui a changé et vérifie que tout marche encore
-healthy || { alert update-blocked error="$error"; exit 1; }
-if [ -n "$updated" ]; then
-	# Hors ligne, apk ne signale pas un paquet absent du cache : on vérifie qu'il n'en reste aucun
-	apk_ram --no-network upgrade && [ -z "$(pending)" ] || rollback install-incomplete
-	restart_changed
-	healthy || rollback "$error"
-	say installed packages="$updated"
-	outdated=yes
-fi
-
-# 3. Met la carte à jour, si elle ne redonne pas déjà ce système au démarrage
-[ $outdated = yes ] || { say current; exit 0; }
-apk_ram --no-network cache clean
-if boots_same $TMP/cache; then
-	mount -o remount,rw $CARD && save_to_card && saved=yes || saved=no
-	sync; mount -o remount,ro $CARD
-	[ $saved = no ] || { say saved; exit 0; }
-	error=card-full
-else
-	error=rehearsal-failed
-fi
-alert update-unsaved error=$error
-exit 1
+update 9>&-

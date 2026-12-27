@@ -160,7 +160,7 @@ upgrade() {
 	find_newer $1 || { say current version=$current; rm -f $POSTPONED; exit 0; }
 	[ -b /dev/$THERE ] || give_up error=no-partition
 	[ "$(firmware build-timestamp)" -gt 1669852800 ] || give_up error=old-firmware
-	issue=$(check-system 9>&-) || postpone error="$issue"
+	issue=$(check-system) || postpone error="$issue"
 	say start version=$version partition=$THERE
 
 	umount $NEW 2>/dev/null
@@ -223,10 +223,12 @@ back() {
 }
 
 [ "$1" != --confirm ] || { confirm; exit; }
+# Une seule mise à jour à la fois, avec update-system. Les programmes que lance upgrade n'ont pas le
+# verrou (9) : l'un d'eux, resté bloqué, ne peut donc pas le retenir.
 exec 9> /run/update-system.lock
 flock -n 9 || { say busy; exit 1; }
 [ "$1" != --back ] || { back; exit; }
 SETTINGS=$(hostname).apkovl.tar.gz
 trap 'umount $NEW 2>/dev/null; rm -rf "${TMP:?}"' EXIT
 rm -rf "${TMP:?}"; mkdir -p -m 700 $TMP
-upgrade $1
+upgrade $1 9>&-

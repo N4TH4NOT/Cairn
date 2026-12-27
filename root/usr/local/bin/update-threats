@@ -120,9 +120,6 @@ download() {
 }
 
 update() {
-	# Une seule mise à jour à la fois : cron, reprise après panne ou lancement à la main
-	exec 9> /run/update-threats.lock
-	flock -n 9 || { note busy; exit 1; }
 	rm -rf /var/lib/unbound/update
 	mkdir -p /var/lib/unbound/update/parts && cd /var/lib/unbound/update || exit 1
 	trap 'rm -rf /var/lib/unbound/update' EXIT
@@ -248,5 +245,11 @@ case $1 in
 	;;
 --list) chosen_lists | while read -r name rest; do label "$name"; done ;;
 -*) say usage ;;
-*) update ;;
+*)
+	# Une seule mise à jour à la fois : cron, reprise après panne ou lancement à la main. Les programmes
+	# que lance update n'ont pas le verrou (9) : l'un d'eux, resté bloqué, ne peut donc pas le retenir.
+	exec 9> /run/update-threats.lock
+	flock -n 9 || { note busy; exit 1; }
+	update 9>&-
+	;;
 esac
