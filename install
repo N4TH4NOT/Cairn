@@ -200,6 +200,15 @@ T=$WORK/card
 mkdir "$T"
 if [ -n "$BACKUP" ]; then
 	tar -xpzf "$BACKUP" -C "$T" 2> /dev/null && [ -e "$T/etc/init.d/mydns" ] || stop bad-backup backup="$BACKUP"
+	# Ces fichiers sont modifiés plus bas. Si l'un d'eux ou son dossier était un lien, glissé dans une
+	# fausse sauvegarde, c'est un fichier de cet ordinateur qui le serait.
+	for path in etc/lbu/lbu.conf etc/apk/repositories etc/local.d/first-boot.start etc/runlevels/default \
+		etc/crontabs/root etc/alert/services etc/network/interfaces etc/hostname root/.ssh/authorized_keys; do
+		while [ "$path" != . ]; do
+			[ ! -L "$T/$path" ] || stop bad-backup backup="$BACKUP"
+			path=$(dirname "$path")
+		done
+	done
 else
 	router=$(ip route 2> /dev/null | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)
 	host=mydns domain=home.arpa hour=3 memory=1
@@ -222,7 +231,7 @@ echo LBU_MEDIA=mmcblk0p1 > "$T/etc/lbu/lbu.conf"
 printf '%s\n' /media/mmcblk0p1/apks "https://dl-cdn.alpinelinux.org/alpine/v$branch/main" > "$T/etc/apk/repositories"
 ln -sfn /media/mmcblk0p1/cache "$T/etc/apk/cache"
 cp "$HERE/first-boot" "$T/etc/local.d/first-boot.start" && chmod 755 "$T/etc/local.d/first-boot.start"
-ln -sf /etc/init.d/local "$T/etc/runlevels/default/local"
+ln -sfn /etc/init.d/local "$T/etc/runlevels/default/local"
 echo "$keys" >> "$T/root/.ssh/authorized_keys"
 sort -u -o "$T/root/.ssh/authorized_keys" "$T/root/.ssh/authorized_keys"
 chmod -R go= "$T/root" "$T/etc/crontabs/root"
