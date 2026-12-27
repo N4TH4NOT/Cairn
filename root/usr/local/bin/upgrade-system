@@ -74,9 +74,10 @@ boot_from() {
 }
 overwrite() { echo "$2" | dd of=$1 conv=notrunc 2>/dev/null; }
 
-# Dernière version publiée dans la branche $1 : remplit $image et $version
+# Dernière version publiée dans la branche $1 : remplit $image et $version. Ce fichier pèse 4 Ko : le
+# reste d'une réponse sans fin est ignoré.
 latest() {
-	image=$(wget -q -T 20 -O - $URL/$1/releases/aarch64/latest-releases.yaml 2> $LOG |
+	image=$(timeout 60 wget -q -T 20 -O - $URL/$1/releases/aarch64/latest-releases.yaml 2> $LOG | head -c 65536 |
 		sed -n 's/^ *file: \(alpine-rpi-[0-9.]*-aarch64\.tar\.gz\)$/\1/p')
 	version=${image#alpine-rpi-}; version=${version%-aarch64.tar.gz}
 	[ -n "$version" ]
@@ -168,7 +169,8 @@ upgrade() {
 	mkfs.vfat /dev/$THERE > $LOG 2>&1 && mkdir -p $NEW && mount -t vfat /dev/$THERE $NEW 2> $LOG ||
 		give_up error=card-locked log=$LOG
 	from=$URL/v${version%.*}/releases/aarch64/$image
-	wget -q -T 60 -O $TMP/image.asc $from.asc 2> $LOG &&
+	# La signature pèse 1 Ko, et va en mémoire : 128 blocs de 512 octets au plus
+	(ulimit -f 128; timeout 60 wget -q -T 60 -O $TMP/image.asc $from.asc; exit) 2> $LOG &&
 		timeout 3600 wget -q -T 60 -O $NEW/image $from 2> $LOG || postpone error=image-download log=$LOG
 	signed $NEW/image $TMP/image.asc || give_up error=bad-signature
 	tar -xzf $NEW/image -C $NEW 2> $LOG && rm $NEW/image || give_up error=card-full log=$LOG
