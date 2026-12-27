@@ -182,7 +182,12 @@ update() {
 	free=$(sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo)
 	[ $memory -lt "$free" ] || give_up memory-short "$memory kB > $free kB"
 	sed "s#$LIST#$PWD/new#" /etc/unbound/unbound.conf.d/mydns.conf > check
-	unbound-checkconf check > log 2>&1 || give_up list-refused
+	# Le nom d'une adresse (….arpa) peut contredire homelab.conf, qui en donne un à la même adresse. Plutôt
+	# que de garder toutes les anciennes listes, les nouvelles sont alors chargées sans ces noms.
+	unbound-checkconf check > log 2>&1 || {
+		sed -i '/\.arpa\." inform_redirect$/d' new
+		unbound-checkconf check > log 2>&1
+	} || give_up list-refused
 	[ ! -e $LIST ] || ln $LIST old
 	mv new $LIST
 	if rc-service -q mydns status; then
