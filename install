@@ -209,6 +209,9 @@ if [ -n "$BACKUP" ]; then
 			path=$(dirname "$path")
 		done
 	done
+	# Ce nom sera celui d'un fichier de la carte
+	host=$(head -n 1 "$T/etc/hostname")
+	case $host in '' | */*) stop bad-backup backup="$BACKUP" ;; esac
 else
 	router=$(ip route 2> /dev/null | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)
 	host=mydns domain=home.arpa hour=3 memory=1
@@ -239,7 +242,7 @@ chmod -R go= "$T/root" "$T/etc/crontabs/root"
 
 # Une seule configuration sur la carte, sinon Alpine pourrait démarrer avec l'ancienne
 tar -C "$T" --owner=0 --group=0 -czf "$CARD/new.tmp" -- $(ls "$T") && rm -f "$CARD"/*.apkovl.tar.gz &&
-	mv "$CARD/new.tmp" "$CARD/$(cat "$T/etc/hostname").apkovl.tar.gz" && sync ||
+	mv "$CARD/new.tmp" "$CARD/$host.apkovl.tar.gz" && sync ||
 	stop full
 address=$(sed -n 's/^[[:space:]]*address \([0-9.]*\).*/\1/p' "$T/etc/network/interfaces")
 say done address="$address"
