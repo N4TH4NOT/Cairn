@@ -59,18 +59,24 @@ post() {
 	case $2 in "{"*) type=json ;; *) type=x-www-form-urlencoded ;; esac
 	type="Content-Type: application/$type"
 	printf %s "$2" > "$TMP/body"; : > "$TMP/answer"
-	if command -v curl > /dev/null; then
-		{ option url "$1"; [ -z "$header" ] || option header "$header"; } |
-			curl -sg -m 20 -K - -H "$type" --data-binary "@$TMP/body" -D - -o "$TMP/answer"
-	elif gnu_wget; then
-		printf 'header = %s\n' "$header" > "$TMP/wgetrc"
-		printf '%s\n' "$1" | WGETRC=$TMP/wgetrc wget -t 1 -T 15 -S -O "$TMP/answer" \
-			--header "$type" --post-file "$TMP/body" -i -
-	else
-		wget -t 1 -T 15 -S -O "$TMP/answer" \
-			--header "$type" --post-file "$TMP/body" ${header:+--header "$header"} "$1"
-	fi > "$TMP/log" 2>&1
-	code=$(sed -n 's/^ *HTTP\/[^ ]* \([0-9]*\).*/\1/p' "$TMP/log" | head -n 1)
+	# Une réponse sans fin remplirait la mémoire du Pi, où sont tous ses fichiers. Ils sont donc limités à
+	# 128 blocs de 512 octets : au-delà, l'écriture échoue, sans le signal XFSZ qui arrêterait aussi ce
+	# shell. La durée est limitée aussi, car -T ne compte que les silences.
+	code=$(
+		ulimit -f 128; trap '' XFSZ
+		if command -v curl > /dev/null; then
+			{ option url "$1"; [ -z "$header" ] || option header "$header"; } |
+				curl -sg -m 20 -K - -H "$type" --data-binary "@$TMP/body" -D - -o "$TMP/answer"
+		elif gnu_wget; then
+			printf 'header = %s\n' "$header" > "$TMP/wgetrc"
+			printf '%s\n' "$1" | WGETRC=$TMP/wgetrc timeout 30 wget -t 1 -T 15 -S -O "$TMP/answer" \
+				--header "$type" --post-file "$TMP/body" -i -
+		else
+			timeout 30 wget -t 1 -T 15 -S -O "$TMP/answer" \
+				--header "$type" --post-file "$TMP/body" ${header:+--header "$header"} "$1"
+		fi > "$TMP/log" 2>&1
+		sed -n 's/^ *HTTP\/[^ ]* \([0-9]*\).*/\1/p' "$TMP/log" | head -n 1
+	)
 	case $code in
 	2??) return 0 ;;
 	'' | 402 | 408 | 425 | 429 | 5??) return 1 ;;
@@ -82,10 +88,10 @@ fetch() {
 	if command -v curl > /dev/null; then
 		option url "$1" | curl -sg -m 20 -K -
 	elif gnu_wget; then
-		printf '%s\n' "$1" | wget -q -T 15 -O - -i -
+		printf '%s\n' "$1" | timeout 30 wget -q -T 15 -O - -i -
 	else
-		wget -q -T 15 -O - "$1"
-	fi 2> /dev/null
+		timeout 30 wget -q -T 15 -O - "$1"
+	fi 2> /dev/null | head -c 65536
 }
 gnu_wget() { wget --version > /dev/null 2>&1; }
 option() { printf '%s = "%s"\n' "$1" "$(printf %s "$2" | sed 's/[\\"]/\\&/g')"; }

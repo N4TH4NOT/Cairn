@@ -31,11 +31,14 @@ send() {
 		[ "$port" = 465 ] && starttls= || starttls='-starttls smtp'
 		printf '%s\n%s\n' "$(setting user)" "$(setting pass)" > "$TMP/login"
 		# -v affiche les réponses du serveur, dont le code d'erreur. Un destinataire refusé
-		# n'est qu'un avertissement pour sendmail.
-		SMTP_ANTISPAM_DELAY=1 sendmail -v -w 15 -f "$(setting from)" -amLOGIN \
-			-H "openssl s_client -quiet -verify_quiet -verify_return_error -verify_hostname $host $starttls -connect $server" \
-			-- "$(setting to)" 4< "$TMP/login" < "$TMP/mail" > "$TMP/log" 2>&1 &&
-			! grep -q 'Bad recipient' "$TMP/log"
+		# n'est qu'un avertissement pour sendmail. Taille et durée sont limitées comme dans post, la
+		# seconde par le signal ALRM, auquel sendmail arrête aussi openssl.
+		(
+			ulimit -f 128; trap '' XFSZ; export SMTP_ANTISPAM_DELAY=1
+			timeout -s ALRM 60 sendmail -v -w 15 -f "$(setting from)" -amLOGIN \
+				-H "openssl s_client -quiet -verify_quiet -verify_return_error -verify_hostname $host $starttls -connect $server" \
+				-- "$(setting to)" && ! grep -q 'Bad recipient' "$TMP/log"
+		) 4< "$TMP/login" < "$TMP/mail" > "$TMP/log" 2>&1
 	fi && return
 	code=$(grep -oE "(^|recv:')[45][0-9][0-9]" "$TMP/log" | tail -n 1 | tr -dc 0-9)
 	# En SMTP, un code 5xx est un refus définitif
