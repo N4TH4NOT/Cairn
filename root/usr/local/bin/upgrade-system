@@ -168,8 +168,8 @@ upgrade() {
 	mkfs.vfat /dev/$THERE > $LOG 2>&1 && mkdir -p $NEW && mount -t vfat /dev/$THERE $NEW 2> $LOG ||
 		give_up error=card-locked log=$LOG
 	from=$URL/v${version%.*}/releases/aarch64/$image
-	wget -q -T 60 -O $TMP/image.asc $from.asc 2> $LOG && wget -q -T 60 -O $NEW/image $from 2> $LOG ||
-		postpone error=image-download log=$LOG
+	wget -q -T 60 -O $TMP/image.asc $from.asc 2> $LOG &&
+		timeout 3600 wget -q -T 60 -O $NEW/image $from 2> $LOG || postpone error=image-download log=$LOG
 	signed $NEW/image $TMP/image.asc || give_up error=bad-signature
 	tar -xzf $NEW/image -C $NEW 2> $LOG && rm $NEW/image || give_up error=card-full log=$LOG
 	[ "$(release_of $NEW)" = $version ] && grep -q '^include usercfg.txt' $NEW/config.txt ||
