@@ -53,19 +53,22 @@ basic() { echo "Authorization: Basic $(printf %s "$(setting user):$(setting pass
 # fichier. Seul le wget du Pi ne sait pas le faire, mais le service mydns y cache ces arguments.
 post() {
 	url=$1 protocol=HTTP
+	# Une fin de ligne dans l'en-tête, tiré parfois de la réponse d'un service, ajouterait des options
+	# au fichier que lit curl ou wget
+	header=$(printf %s "$3" | tr -d '\000-\037')
 	case $2 in "{"*) type=json ;; *) type=x-www-form-urlencoded ;; esac
 	type="Content-Type: application/$type"
 	printf %s "$2" > "$TMP/body"; : > "$TMP/answer"
 	if command -v curl > /dev/null; then
-		{ option url "$1"; [ -z "$3" ] || option header "$3"; } |
+		{ option url "$1"; [ -z "$header" ] || option header "$header"; } |
 			curl -sg -m 20 -K - -H "$type" --data-binary "@$TMP/body" -D - -o "$TMP/answer"
 	elif gnu_wget; then
-		printf 'header = %s\n' "$3" > "$TMP/wgetrc"
+		printf 'header = %s\n' "$header" > "$TMP/wgetrc"
 		printf '%s\n' "$1" | WGETRC=$TMP/wgetrc wget -t 1 -T 15 -S -O "$TMP/answer" \
 			--header "$type" --post-file "$TMP/body" -i -
 	else
 		wget -t 1 -T 15 -S -O "$TMP/answer" \
-			--header "$type" --post-file "$TMP/body" ${3:+--header "$3"} "$1"
+			--header "$type" --post-file "$TMP/body" ${header:+--header "$header"} "$1"
 	fi > "$TMP/log" 2>&1
 	code=$(sed -n 's/^ *HTTP\/[^ ]* \([0-9]*\).*/\1/p' "$TMP/log" | head -n 1)
 	case $code in
