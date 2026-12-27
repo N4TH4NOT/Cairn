@@ -27,7 +27,9 @@ problem() {
 		{ echo lookups-fail $(echo "$answer" | sed -n "s/.* can't find .*: //p" | head -n 1); return; }
 	timeout 5 openssl s_client -connect 127.0.0.1:853 < /dev/null 2>/dev/null | grep -q 'BEGIN CERTIFICATE' ||
 		{ echo tls-down; return; }
-	nc -w 2 127.0.0.1 22 < /dev/null 2>/dev/null | grep -q '^SSH-2' ||
+	# sshd écoute-t-il, et accepte-t-il sa configuration ? Se connecter pour de vrai ne prouverait rien :
+	# des inconnus peuvent occuper toutes les places.
+	nc -z -w 2 127.0.0.1 22 && timeout 5 /usr/sbin/sshd -i < /dev/null | grep -q '^SSH-2' ||
 		{ echo ssh-down; return; }
 	[ -d "/lib/modules/$(uname -r)" ] ||
 		{ echo modules-missing; return; }
