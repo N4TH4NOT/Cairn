@@ -89,9 +89,11 @@ find_newer() {
 	for branch in latest-stable v${current%.*}; do
 		latest $branch || postpone error=version-lookup log=$LOG
 		[ $branch != latest-stable ] || case $version in *.0) continue ;; esac
-		[ "$1" != --force ] || return 0
-		[ "$(apk version -t $version $current)" = '>' ] || continue
-		grep -qsx $version $CARD/upgrade-failed.txt || return 0
+		# Une version plus ancienne n'est jamais installée, même avec --force : ses failles sont connues
+		case $(apk version -t $version $current)$1 in
+		'>') grep -qsx $version $CARD/upgrade-failed.txt || return 0 ;;
+		'>--force' | '=--force') return 0 ;;
+		esac
 	done
 	return 1
 }
