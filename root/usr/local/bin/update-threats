@@ -24,7 +24,7 @@ about() { text=$(message "$1.about") && echo "$text"; }
 
 # Nombre de domaines que peut bloquer un Pi de $1 Go. Unbound prend 380 octets par domaine, 470 de plus
 # pendant qu'il charge une nouvelle version, et les fichiers 100, car ils sont aussi en mémoire. Le
-# reste du système demande au plus 350 Mo, dont 230 pour les réponses qu'Unbound retient.
+# reste du système demande au plus 370 Mo, dont 230 pour les réponses qu'Unbound retient.
 room() { echo $(($1 * 1000000 - 500000)); }
 
 # Mémoire libre en ce moment, en Ko
