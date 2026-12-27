@@ -1,6 +1,8 @@
 #!/sbin/openrc-run
 # Met le Pi à l'heure de la box dès que le réseau répond (DNSSEC en a besoin)
 
+. /etc/lbu/lbu.conf
+
 depend() {
 	need net
 	before chronyd
@@ -24,6 +26,10 @@ start() {
 		for i in 1 2 3 4 5; do
 			chronyd -q -t 1 "server $router iburst maxsamples 1" >/dev/null 2>&1 && break
 		done
+		# Rien ne prouve que cette réponse vient de la box. Une heure antérieure aux fichiers de la carte
+		# est fausse, et ferait accepter de vieilles signatures. Un jour de marge couvre les fuseaux.
+		newest=$(stat -c %Y /media/$LBU_MEDIA/* | sort -n | tail -n 1)
+		[ "$(date +%s)" -gt $((newest - 86400)) ] || date -s "@$newest" >/dev/null
 		forget_failures >/dev/null 2>&1
 	fi
 	# Si la box démarre plus lentement que le Pi, chronyd prend le relais. Seul, il
