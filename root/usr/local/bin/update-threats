@@ -90,10 +90,17 @@ give_up() {
 download() {
 	error=list-download detail=
 	# Tout est en mémoire : au-delà de quatre fois la taille prévue, plus 4 Mo, le fichier est abandonné.
-	# ulimit compte par 512 octets, et arrête wget par le signal 25.
+	# ulimit compte par 512 octets, et arrête wget par le signal 25. -T ne compte que les silences : au
+	# bout d'un quart d'heure, un serveur trop lent est abandonné par timeout, avec le signal 15. Grâce à
+	# exit, c'est dans log que le shell note ces arrêts.
 	limit=$((($3 + 1000) * 4))
-	(ulimit -f $((limit * 2)); exec wget -q -T 60 -O raw "$1") 2> log ||
-		{ [ $? != $((128 + 25)) ] || error=list-long detail="> $limit kB"; return 1; }
+	(ulimit -f $((limit * 2)); timeout 900 wget -q -T 60 -O raw "$1"; exit) 2> log || {
+		case $? in
+		$((128 + 15))) detail='> 900 s' ;;
+		$((128 + 25))) error=list-long detail="> $limit kB" ;;
+		esac
+		return 1
+	}
 	# Seuls des noms de domaine peuvent entrer dans la configuration d'Unbound, et jamais une
 	# extension entière comme « com » ou « co.uk ». Un tiret au début passerait pour une option de
 	# nslookup, avec lequel check-system vérifie le blocage.
@@ -120,8 +127,8 @@ download() {
 }
 
 update() {
-	rm -rf /var/lib/unbound/update
-	mkdir -p /var/lib/unbound/update/parts && cd /var/lib/unbound/update || exit 1
+	rm -rf update
+	mkdir -p update/parts && cd update || exit 1
 	trap 'rm -rf /var/lib/unbound/update' EXIT
 	trap exit INT TERM HUP
 	: >> $FAILURES
@@ -248,8 +255,9 @@ case $1 in
 *)
 	# Une seule mise à jour à la fois : cron, reprise après panne ou lancement à la main. Les programmes
 	# que lance update n'ont pas le verrou (9) : l'un d'eux, resté bloqué, ne peut donc pas le retenir.
+	cd /var/lib/unbound || exit 1
 	exec 9> /run/update-threats.lock
-	flock -n 9 || { note busy; exit 1; }
+	flock -n 9 || give_up still-running
 	update 9>&-
 	;;
 esac
