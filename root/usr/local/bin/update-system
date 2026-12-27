@@ -15,8 +15,9 @@ FAILED=/run/update-system.failed
 # Écrit un texte de /etc/messages dans le journal (voir message)
 say() { logger -s -t update-system "$(message "update-system.$@")"; }
 
-# apk avec un cache en mémoire
-apk_ram() { apk --cache-dir $TMP/cache "$@" > $LOG 2>&1; }
+# apk avec un cache en mémoire. Un serveur trop lent est abandonné au bout d'une demi-heure, car apk ne
+# compte que les silences.
+apk_ram() { timeout 1800 apk --cache-dir $TMP/cache "$@" > $LOG 2>&1; }
 
 # Affiche les paquets à mettre à jour
 pending() {

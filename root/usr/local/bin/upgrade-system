@@ -111,11 +111,12 @@ signed() {
 	} | openssl dgst -sha512 -verify $KEY -signature $TMP/number > /dev/null 2>&1
 }
 
-# Installe nos paquets dans un dossier vide, avec ceux de la nouvelle partition
+# Installe nos paquets dans un dossier vide, avec ceux de la nouvelle partition. Un serveur trop lent est
+# abandonné au bout d'une demi-heure, car apk ne compte que les silences.
 install_packages() {
 	rm -rf "${TMP:?}/root"; mkdir -p $TMP/root/etc/apk $NEW/cache
 	cp -a /etc/apk/keys /etc/apk/arch $TMP/root/etc/apk/
-	apk add --root $TMP/root --initdb --no-scripts --cache-dir $NEW/cache --keys-dir /etc/apk/keys \
+	timeout 1800 apk add --root $TMP/root --initdb --no-scripts --cache-dir $NEW/cache --keys-dir /etc/apk/keys \
 		--repositories-file $TMP/overlay/etc/apk/repositories "$@" $(cat /etc/apk/world) > $LOG 2>&1
 }
 
@@ -147,7 +148,7 @@ settings_accepted() {
 
 # Demande que le prochain démarrage, et lui seul, soit un essai
 request_trial() {
-	apk add --root $TMP/tool --initdb --no-scripts --no-cache --keys-dir /etc/apk/keys --repositories-file /dev/null \
+	timeout 600 apk add --root $TMP/tool --initdb --no-scripts --no-cache --keys-dir /etc/apk/keys --repositories-file /dev/null \
 		--repository $URL/v${current%.*}/main --repository $URL/v${current%.*}/community \
 		raspberrypi-utils-vcmailbox > $LOG 2>&1 || return 1
 	mailbox=$TMP/tool/usr/bin/vcmailbox
