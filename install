@@ -165,7 +165,13 @@ fill_in() {
 	printf %s "$machines" | while read -r name ip; do
 		printf 'local-data: "%s.%s. IN A %s"\nlocal-data-ptr: "%s %s.%s"\n' "$name" "$domain" "$ip" "$ip" "$name" "$domain"
 	done >> "$T/etc/unbound/homelab.conf"
-	for network in $networks; do echo "access-control: $network allow"; done >> "$T/etc/unbound/access.conf"
+	{
+		for network in $networks; do echo "access-control: $network allow"; done
+		# Préfixe IPv6 de la maison, vu de cet ordinateur
+		device=$(ip route get "$router" 2> /dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+		ip -6 route show dev "$device" 2> /dev/null |
+			sed -n '/ via /d; s#^\([23][0-9a-f:]*/[0-9]*\) .*#private-address: \1#p' | sort -u
+	} >> "$T/etc/unbound/access.conf"
 	[ ! -e "$WORK/threats.list" ] || cp "$WORK/threats.list" "$T/etc/unbound/"
 	# Le Pi est réglé sur le même fuseau horaire que cet ordinateur
 	[ ! -e /etc/localtime ] || cp -L /etc/localtime "$T/etc/localtime"

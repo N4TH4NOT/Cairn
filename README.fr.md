@@ -60,6 +60,10 @@ Unbound cherche lui-même chaque adresse à partir de la racine d'Internet, sans
 Les noms de `homelab.conf` passent avant ceux d'Internet. Le domaine choisi peut donc aussi
 exister sur Internet : ses autres noms y restent cherchés.
 
+Un nom d'Internet ne peut pas désigner une machine de la maison, car une page malveillante s'en
+servirait pour atteindre la box ou un autre appareil. Pour un site hébergé chez soi, donner son
+adresse locale dans `homelab.conf`, ou son domaine avec `private-domain` dans `mydns.conf`.
+
 Pour appliquer un changement sans coupure, puis le garder :
 
     unbound-checkconf && unbound-control fast_reload && lbu commit

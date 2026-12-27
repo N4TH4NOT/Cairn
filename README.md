@@ -62,6 +62,10 @@ resolver.
 The names in `homelab.conf` come before those of the Internet. The chosen domain can therefore
 also exist on the Internet: its other names are still looked up there.
 
+An Internet name cannot point to a machine at home, because a malicious page could use it to reach
+the router or another device. For a site hosted at home, give its local address in `homelab.conf`, or
+its domain with `private-domain` in `mydns.conf`.
+
 To apply a change without interruption, then keep it:
 
     unbound-checkconf && unbound-control fast_reload && lbu commit
