@@ -27,6 +27,9 @@ about() { text=$(message "$1.about") && echo "$text"; }
 # reste du système demande au plus 350 Mo, dont 230 pour les réponses qu'Unbound retient.
 room() { echo $(($1 * 1000000 - 500000)); }
 
+# Mémoire libre en ce moment, en Ko
+free_memory() { sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo; }
+
 # Mémoire, en Go, du plus petit Pi qui peut bloquer $1 domaines
 ram() { for gb in 1 2 3 4 8 16; do [ "$1" -gt "$(room $gb)" ] || break; done; echo $gb; }
 
@@ -107,7 +110,13 @@ download() {
 	[ "$lines" -eq "${announced:-$lines}" ] || return
 	count=$(wc -l < names)
 	detail=$count/$2
-	[ "$count" -ge $(($2 / 4)) ]
+	[ "$count" -ge $(($2 / 4)) ] || return
+	# Une liste gonflée, par erreur ou par malveillance, ne doit pas empêcher de charger les autres. Mais
+	# si la mémoire manque même pour sa taille habituelle, elle n'y est pour rien : l'étape 3 le dira.
+	allowed=$((most - total + $2))
+	error=list-long detail="$count > $allowed"
+	[ "$count" -le $allowed ] || [ $allowed -lt "$2" ] || return
+	total=$((total - $2 + count))
 }
 
 update() {
@@ -125,6 +134,8 @@ update() {
 	chosen_lists > lists
 	total=$(awk '{ n += $2 } END { print n + 0 }' lists)
 	[ "$total" -le "$(room "$MEMORY")" ] || give_up memory-short "$(ram "$total") GB > $MEMORY GB"
+	# Nombre de domaines qu'il est possible de charger en ce moment : 450 octets chacun, et 70 de fichiers
+	most=$((($(free_memory) - 50000) * 100 / 52))
 	fresh= late= rank=10                            # deux chiffres, pour que le tri garde l'ordre des listes
 	while read -r name domains size url; do
 		rank=$((rank + 1))
@@ -181,7 +192,7 @@ update() {
 	# sert jusqu'à la fin.
 	domains=$(grep -c '^local-zone' new)
 	memory=$((domains * 45 / 100 + 50000))
-	free=$(sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo)
+	free=$(free_memory)
 	[ $memory -lt "$free" ] || give_up memory-short "$memory kB > $free kB"
 	sed "s#$LIST#$PWD/new#" /etc/unbound/unbound.conf.d/mydns.conf > check
 	# Le nom d'une adresse (….arpa) peut contredire homelab.conf, qui en donne un à la même adresse. Plutôt
