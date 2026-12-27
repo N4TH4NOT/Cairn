@@ -165,18 +165,23 @@ upgrade() {
 	issue=$(check-system) || postpone error="$issue"
 	say start version=$version partition=$THERE
 
+	# Rien n'est effacé avant d'être sûr de l'image. Elle va donc en mémoire, dont elle peut prendre la
+	# moitié, et sa signature, d'1 Ko, 64 Ko au plus : ulimit compte par 512 octets.
+	from=$URL/v${version%.*}/releases/aarch64/$image
+	free=$(sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo)
+	(ulimit -f 128; timeout 60 wget -q -T 60 -O $TMP/image.asc $from.asc; exit) 2> $LOG &&
+		(ulimit -f $free; timeout 3600 wget -q -T 60 -O $TMP/image $from; exit) 2> $LOG ||
+		postpone error=image-download log=$LOG
+	# Un fichier abîmé ou falsifié en chemin peut arriver intact la prochaine fois
+	signed $TMP/image $TMP/image.asc || postpone error=bad-signature
+	mkdir $TMP/sample; tar -xzf $TMP/image -C $TMP/sample ./.alpine-release ./config.txt 2> $LOG
+	[ "$(release_of $TMP/sample)" = $version ] || postpone error=wrong-content
+	grep -q '^include usercfg.txt' $TMP/sample/config.txt || give_up error=wrong-content
+
 	umount $NEW 2>/dev/null
 	mkfs.vfat /dev/$THERE > $LOG 2>&1 && mkdir -p $NEW && mount -t vfat /dev/$THERE $NEW 2> $LOG ||
 		give_up error=card-locked log=$LOG
-	from=$URL/v${version%.*}/releases/aarch64/$image
-	# La signature pèse 1 Ko, et va en mémoire : 128 blocs de 512 octets au plus
-	(ulimit -f 128; timeout 60 wget -q -T 60 -O $TMP/image.asc $from.asc; exit) 2> $LOG &&
-		timeout 3600 wget -q -T 60 -O $NEW/image $from 2> $LOG || postpone error=image-download log=$LOG
-	# Un fichier abîmé ou falsifié en chemin peut arriver intact la prochaine fois
-	signed $NEW/image $TMP/image.asc || postpone error=bad-signature
-	tar -xzf $NEW/image -C $NEW 2> $LOG && rm $NEW/image || give_up error=card-full log=$LOG
-	[ "$(release_of $NEW)" = $version ] || postpone error=wrong-content
-	grep -q '^include usercfg.txt' $NEW/config.txt || give_up error=wrong-content
+	tar -xzf $TMP/image -C $NEW 2> $LOG && rm $TMP/image || give_up error=card-full log=$LOG
 
 	copy_settings || give_up error=settings-copy
 	install_packages --update-cache || postpone error=packages-download log=$LOG
