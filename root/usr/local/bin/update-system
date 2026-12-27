@@ -42,7 +42,8 @@ healthy() { error=$(check-system); }
 
 rollback() {
 	say cancelled packages="$updated"
-	alert update-undone error="$1"
+	# Un service d'alerte trop lent ne doit pas retarder le redémarrage, qui répare tout
+	timeout 300 alert update-undone error="$1"
 	reboot
 	exit 1
 }
