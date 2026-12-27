@@ -8,9 +8,9 @@ seconds() { cut -d. -f1 /proc/uptime; }
 lookup() { nslookup -type=a "$1" 127.0.0.1 2>&1 | tail -n +3; }
 
 # Internet donne-t-il une adresse à $1 ? Le nom est d'abord retiré du cache, car Unbound répond de
-# mémoire même quand il n'a plus accès à Internet.
+# mémoire même quand il n'a plus accès à Internet. unbound-control attendrait sans fin un Unbound bloqué.
 search() {
-	unbound-control -q -c /etc/unbound/control.conf flush "$1"
+	timeout 5 unbound-control -q -c /etc/unbound/control.conf flush "$1"
 	answer=$(lookup "$1")
 	echo "$answer" | grep -q '^Address: '
 }
@@ -35,7 +35,7 @@ problem() {
 }
 
 limit=$(($(seconds) + ${1:-60}))
-while set -- $(problem); [ $# -gt 0 ]; do
+while set -- $(problem 2> /dev/null); [ $# -gt 0 ]; do
 	[ "$(seconds)" -lt $limit ] || { message cause error=$1 code=$2; exit 1; }
 	sleep 3
 done
