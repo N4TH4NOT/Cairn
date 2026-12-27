@@ -92,11 +92,12 @@ download() {
 	(ulimit -f $((limit * 2)); exec wget -q -T 60 -O raw "$1") 2> log ||
 		{ [ $? != $((128 + 25)) ] || error=list-long detail="> $limit kB"; return 1; }
 	# Seuls des noms de domaine peuvent entrer dans la configuration d'Unbound, et jamais une
-	# extension entière comme « com ». Un tiret au début passerait pour une option de nslookup, avec
-	# lequel check-system vérifie le blocage.
+	# extension entière comme « com » ou « co.uk ». Un tiret au début passerait pour une option de
+	# nslookup, avec lequel check-system vérifie le blocage.
 	tr A-Z a-z < raw | tr -d '\r' |
 		sed -E 's/^((0\.0\.0\.0|127\.0\.0\.1)[[:space:]]+|\*\.|domain,)//; s/[[:space:],].*//; s/\.$//' |
-		grep -xE '[a-z0-9_][a-z0-9_-]*\.([a-z0-9_-]+\.)*[a-z0-9-]*[a-z][a-z0-9-]*' > names
+		grep -xE '[a-z0-9_][a-z0-9_-]*\.([a-z0-9_-]+\.)*[a-z0-9-]*[a-z][a-z0-9-]*' |
+		grep -vxE '(ac|co|com|edu|gob|gouv|gov|mil|net|nom|org)\.[a-z]{2}' > names
 	# Refuse un fichier tronqué, ou bien trop court. Certains annoncent leur nombre de lignes.
 	error=list-short
 	lines=$(grep -vcE '^[[:space:]]*(#|$)' raw)
