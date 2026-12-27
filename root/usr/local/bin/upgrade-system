@@ -178,6 +178,8 @@ upgrade() {
 	[ "$(release_of $TMP/sample)" = $version ] || postpone error=wrong-content
 	grep -q '^include usercfg.txt' $TMP/sample/config.txt || give_up error=wrong-content
 
+	# La version précédente va disparaître : --back ne doit plus mener à cette partition
+	! grep -qsx $THERE $CARD/previous-system.txt || writing $HERE rm $CARD/previous-system.txt
 	umount $NEW 2>/dev/null
 	mkfs.vfat /dev/$THERE > $LOG 2>&1 && mkdir -p $NEW && mount -t vfat /dev/$THERE $NEW 2> $LOG ||
 		give_up error=card-locked log=$LOG
