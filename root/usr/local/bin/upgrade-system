@@ -161,7 +161,11 @@ request_trial() {
 
 upgrade() {
 	current=$(release_of $CARD)
-	find_newer $1 || { say current version=$current; rm -f $POSTPONED; exit 0; }
+	if ! find_newer $1; then
+		# Alpine publie une version tous les deux ou trois mois. Un serveur figé cacherait les suivantes.
+		[ -z "$(find $CARD/.alpine-release -mtime +180)" ] || postpone error=release-old
+		say current version=$current; rm -f $POSTPONED; exit 0
+	fi
 	[ -b /dev/$THERE ] || give_up error=no-partition
 	[ "$(firmware build-timestamp)" -gt 1669852800 ] || give_up error=old-firmware
 	issue=$(check-system) || postpone error="$issue"
