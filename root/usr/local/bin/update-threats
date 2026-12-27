@@ -162,7 +162,9 @@ update() {
 	} | tr A-Z. a-z, | rev)
 	# Les noms étant à l'envers (moc,elpmexe), le tri place chaque domaine juste avant ses sous-domaines,
 	# car la virgule précède les autres signes. Ceux-ci sont retirés : ils sont bloqués avec lui.
-	sort all | awk -v spared="$(echo $spared)" '
+	# awk rend le nombre de lignes lues et de domaines gardés.
+	lines=$(wc -l < all)
+	kept=$(sort all | awk -v spared="$(echo $spared)" '
 		BEGIN {
 			n = split(spared, names, " ")
 			for (i = 1; i <= n; i++) {
@@ -177,8 +179,10 @@ update() {
 			if (index(name, last) == 1 || name in keep) next
 			if (length(name) > 64 && (length(name) > 254 || name ~ /[^,]{64}/)) next
 			last = name
+			blocked++
 			print $1 > ("parts/" $2)
-		}'
+		}
+		END { print NR, blocked + 0 }')
 	rm all names
 	rank=10
 	while read -r name rest; do
@@ -191,6 +195,8 @@ update() {
 	# 3. Charge le tout, si la mémoire et le reste de la configuration le permettent. L'ancienne version
 	# sert jusqu'à la fin.
 	domains=$(grep -c '^local-zone' new)
+	# Un tri arrêté faute de mémoire donnerait une liste vide ou incomplète, qui ne bloquerait plus rien
+	[ "$kept" = "$lines $domains" ] || give_up memory-short "$domains/$lines"
 	memory=$((domains * 45 / 100 + 50000))
 	free=$(free_memory)
 	[ $memory -lt "$free" ] || give_up memory-short "$memory kB > $free kB"
