@@ -22,7 +22,7 @@ if [ $# = 0 ]; then
 		update-undone   ssh-down
 		update-unsaved  card-full
 		upgrade-late    version-lookup     HTTP 503
-		upgrade-refused bad-signature
+		upgrade-refused settings-refused
 		upgrade-undone  tls-down
 		late
 	FIN

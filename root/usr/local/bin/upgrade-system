@@ -172,10 +172,11 @@ upgrade() {
 	# La signature pèse 1 Ko, et va en mémoire : 128 blocs de 512 octets au plus
 	(ulimit -f 128; timeout 60 wget -q -T 60 -O $TMP/image.asc $from.asc; exit) 2> $LOG &&
 		timeout 3600 wget -q -T 60 -O $NEW/image $from 2> $LOG || postpone error=image-download log=$LOG
-	signed $NEW/image $TMP/image.asc || give_up error=bad-signature
+	# Un fichier abîmé ou falsifié en chemin peut arriver intact la prochaine fois
+	signed $NEW/image $TMP/image.asc || postpone error=bad-signature
 	tar -xzf $NEW/image -C $NEW 2> $LOG && rm $NEW/image || give_up error=card-full log=$LOG
-	[ "$(release_of $NEW)" = $version ] && grep -q '^include usercfg.txt' $NEW/config.txt ||
-		give_up error=wrong-content
+	[ "$(release_of $NEW)" = $version ] || postpone error=wrong-content
+	grep -q '^include usercfg.txt' $NEW/config.txt || give_up error=wrong-content
 
 	copy_settings || give_up error=settings-copy
 	install_packages --update-cache || postpone error=packages-download log=$LOG
