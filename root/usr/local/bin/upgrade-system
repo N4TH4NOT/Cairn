@@ -221,7 +221,11 @@ confirm() {
 		fi
 	elif [ -e $CARD/upgrade-trial.txt ]; then
 		{ read -r version; read -r issue; } < $CARD/upgrade-trial.txt
-		writing $HERE write_line $CARD/upgrade-failed.txt $version
+		# Une version qui n'a pas démarré n'est plus essayée. Si le contrôle a trouvé un problème, il était
+		# peut-être passager : elle a droit à trois essais.
+		writing $HERE add_line $CARD/upgrade-tried.txt $version
+		[ -n "$issue" ] && [ "$(grep -cxF $version $CARD/upgrade-tried.txt)" -lt 3 ] ||
+			writing $HERE write_line $CARD/upgrade-failed.txt $version
 		writing $HERE rm $CARD/upgrade-trial.txt
 		alert upgrade-undone error="${issue:-no-boot}" version=$version
 	fi
